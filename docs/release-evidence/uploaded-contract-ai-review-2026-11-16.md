@@ -64,3 +64,16 @@ The key's Google Cloud project and its approved data terms and spend
 allowance remain unverified. A simulated review verified application
 handling, but a fictional PDF has not been sent through the real
 configured provider. No hosted change or new charge was initiated.
+
+## PDF preview regression
+
+The cited-page viewer now opens the validated bytes with the PDF media type,
+including when the browser labels the original file as generic binary data.
+The existing prepared-document viewer uses the full PDF URL, and the cited-page
+viewer adds a page fragment. Runtime tests check both URLs and confirm neither
+iframe adds a sandbox attribute. The previous source-text assertion
+was removed after it failed on the new URL variable while the behavior passed.
+
+Local Chrome with a fictional PDF and intercepted Gemini requests passed at
+390px and 1280px. It verified PDF media type, original download size, cited-page
+navigation, focus return, file replacement, and account changes.

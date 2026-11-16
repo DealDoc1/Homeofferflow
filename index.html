@@ -18234,7 +18234,8 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
                 status.textContent = `Open your original PDF to review page ${check.page}.`;
                 return;
               }
-              openPreview = window.hofShowPdfPreview(pdf, 'Uploaded contract', showPage, { page: check.page });
+              const previewPdf = pdf.slice(0, pdf.size, 'application/pdf');
+              openPreview = window.hofShowPdfPreview(previewPdf, 'Uploaded contract', showPage, { page: check.page });
             });
             item.append(document.createElement('br'), showPage);
           }

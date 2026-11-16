@@ -40,7 +40,9 @@ test('PDF-capable browsers show the frame and a same-document download', () => {
   const context = previewContext(true);
   context.root.hofShowPdfPreview({}, 'TXR-1508');
   const modal = context.document.getElementById('hofPdfPreviewModal');
-  assert.equal(modal.querySelector('iframe').src, 'blob:qa-1');
+  const frame = modal.querySelector('iframe');
+  assert.equal(frame.src, 'blob:qa-1');
+  assert.equal(frame.sandbox, undefined);
   const [open, download] = modal.querySelector('h4').parent.children[1].children;
   assert.equal(open.textContent, 'Open to print');
   assert.equal(open.href, 'blob:qa-1');
@@ -65,7 +67,9 @@ test('a cited page opens inline while the original download stays unfragmented',
   const modal = context.root.hofShowPdfPreview({}, 'Uploaded contract', null, { page: 5 });
   assert.equal(modal, context.document.getElementById('hofPdfPreviewModal'));
   const [open, download] = modal.querySelector('h4').parent.children[1].children;
-  assert.equal(modal.querySelector('iframe').src, 'blob:qa-1#page=5');
+  const frame = modal.querySelector('iframe');
+  assert.equal(frame.src, 'blob:qa-1#page=5');
+  assert.equal(frame.sandbox, undefined);
   assert.equal(open.href, 'blob:qa-1#page=5');
   assert.equal(download.href, 'blob:qa-1');
   context.root.hofClosePdfPreview(false);
