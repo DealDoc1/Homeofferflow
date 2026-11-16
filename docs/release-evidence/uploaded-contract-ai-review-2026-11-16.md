@@ -1,0 +1,66 @@
+# Agent review of an uploaded resale contract
+
+The existing agent Offer Review tab now has a separate Gemini contract
+review for Texas 1–4 Family Residential Contract (Resale) PDFs and visible
+attachments. Findings cover water, brokerage compensation, addenda,
+seller disclosure, dates and execution blanks, with PDF page numbers where
+available. They are observations for agent review. No document editing or
+transaction action occurs. The app does not store the submitted PDF or
+review. Changing accounts clears the displayed results and aborts the
+browser request.
+
+The existing AI endpoint has a separate mode and keeps its prior offer
+review contract. The new mode checks a verified agent profile, explicit
+permission, PDF size and page count, and the existing service-only rate
+limit before one inline Gemini request. Limits are 2 MB, 25 pages, four
+requests per agent per hour and thirty across the workspace per hour. It
+uses no search grounding, remote file upload, or automatic retries.
+
+42 focused tests and offline Chrome at 390px and 1280px passed with mocked
+provider behavior and fictional inputs. The browser exercised consent,
+page references, output escaping, and account changes. No contract was
+sent to Google and no live model or database call was made.
+
+Activation is disabled by default. Before enabling
+`ENABLE_GEMINI_CONTRACT_REVIEW=true`, verify that the configured
+`GEMINI_API_KEY` uses an approved billing-enabled Google Cloud project
+under the paid-service data terms. Verify the model, the hosted rate-limit
+RPC and the cost allowance, and run an authorized fictional-provider test.
+Shell v421 is local. This checkpoint makes no production changes.
+
+## Verify findings against the selected PDF
+
+The agent can open a cited page directly in the existing PDF viewer. The
+control appears only for a valid page within the server's checked page
+count. The original PDF remains available as a complete download. Closing
+the viewer restores focus to the cited-page button. Replacing the file or
+changing accounts clears the contract preview and releases its local
+object URL. Opening a page uses the selected local file and makes no
+additional model request.
+
+42 focused tests passed, including the viewer's page URL, fallback,
+download target and cleanup. Offline Chrome at 390px and 1280px verified
+cited-page navigation, focus return, file replacement and account cleanup
+using a five-page fictional PDF and mocked Gemini. Shell v422 is local
+and the existing production activation gate still applies.
+
+## Isolated candidate on current production
+
+Ported the review and cited-page controls onto `b4a863b8`, the same
+revision running the incoming-offer worksheet. Adapted the account
+cleanup hook to the production shell, now v198 on this candidate.
+51 focused tests passed. Phone and desktop Chrome verified the opt-in
+form, linked PDF page, empty result on account change, focus return,
+and file replacement using fictional inputs and intercepted requests.
+
+Read-only Vercel variable metadata confirms a sensitive `GEMINI_API_KEY`
+and `GEMINI_MODEL` are configured for production. The activation flag is
+absent. No key or model value was fetched. The production Supabase
+catalog confirms the existing rate-limit RPC is executable by
+`service_role` and denied to anonymous and authenticated browser roles.
+The RPC was not invoked. There is no schema change.
+
+The key's Google Cloud project and its approved data terms and spend
+allowance remain unverified. A simulated review verified application
+handling, but a fictional PDF has not been sent through the real
+configured provider. No hosted change or new charge was initiated.

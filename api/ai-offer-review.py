@@ -1,10 +1,14 @@
+import hashlib
 import os
+import uuid
 import json
 import re
 from http.server import BaseHTTPRequestHandler
 from datetime import datetime, timezone
 
 import httpx
+
+from lib import contract_ai_review
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-2.5-flash"
@@ -145,8 +149,8 @@ def _json_response(handler, status, payload):
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Access-Control-Allow-Origin", "*")
-    handler.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-    handler.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+    handler.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+    handler.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-HOF-Contract-Consent")
     handler.send_header("Cache-Control", "no-store")
     handler.end_headers()
     handler.wfile.write(body)
@@ -729,15 +733,102 @@ RESPONSE_SCHEMA = {
 }
 
 
+CONTRACT_REVIEW_QUERY = "mode=contract-review"
+CONTRACT_REVIEW_ROLES = {"agent", "broker", "brokerage_admin", "team_lead"}
+
+
+def _contract_review_enabled():
+    # Enable only after the existing Gemini project is verified to use the
+    # approved paid-service data terms and the release's spend is authorized.
+    return (os.environ.get("ENABLE_GEMINI_CONTRACT_REVIEW") == "true"
+            and bool(os.environ.get("GEMINI_API_KEY"))
+            and bool(re.fullmatch(r"[a-zA-Z0-9_.-]+", GEMINI_MODEL)))
+
+
+def _contract_review_role(user_id):
+    response = httpx.get(
+        f"{SUPABASE_URL}/rest/v1/hof_profiles",
+        params={"id": f"eq.{user_id}", "select": "id,role", "limit": 1},
+        headers=_service_headers(), timeout=8.0,
+    )
+    response.raise_for_status()
+    rows = response.json()
+    return bool(isinstance(rows, list) and len(rows) == 1 and rows[0].get("id") == user_id
+                and rows[0].get("role") in CONTRACT_REVIEW_ROLES)
+
+
+def _contract_review_allowance(user_id):
+    for scope, limit in ((user_id, 4), ("workspace-wide", 30)):
+        key = hashlib.sha256(f"contract-review-v1:{scope}".encode()).hexdigest()
+        response = httpx.post(
+            f"{SUPABASE_URL}/rest/v1/rpc/hof_consume_ai_offer_review_rate_limit",
+            headers=_service_headers(), json={"p_key": key, "p_limit": limit}, timeout=8.0,
+        )
+        response.raise_for_status()
+        allowed = response.json()
+        if type(allowed) is not bool:
+            raise ValueError("Invalid rate-limit response")
+        if not allowed:
+            return False
+    return True
+
+
+def _uploaded_contract_review(request, *, status_only=False):
+    send = lambda status, payload: _json_response(request, status, payload)
+    if not _contract_review_enabled():
+        return send(503, {"error": "Uploaded contract review is unavailable right now."})
+    try:
+        user = _verified_user(request.headers.get("Authorization", ""))
+        if not user:
+            return send(401, {"error": "Sign in with your agent account to review a contract."})
+        user_id = str(uuid.UUID(user["id"]))
+        if not _contract_review_role(user_id):
+            return send(403, {"error": "An agent account is required to review a contract."})
+        if status_only:
+            return send(200, {"available": True})
+        if request.headers.get("X-HOF-Contract-Consent") != "true":
+            return send(400, {"error": "Confirm permission to share this PDF with Gemini."})
+        if request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/pdf":
+            return send(415, {"error": "Choose a PDF to review."})
+        try:
+            length = int(request.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = 0
+        if not 1 <= length <= contract_ai_review.MAX_PDF_BYTES:
+            return send(413, {"error": "Choose a PDF up to 2 MB."})
+        body = request.rfile.read(length)
+        if len(body) != length:
+            return send(400, {"error": "The PDF did not upload completely. Try again."})
+        try:
+            pages = contract_ai_review.pdf_page_count(body)
+        except ValueError as exc:
+            return send(400, {"error": str(exc)})
+        if not _contract_review_allowance(user_id):
+            return send(429, {"error": "The contract review limit was reached. Try again later."})
+        result = contract_ai_review.review_pdf(
+            body, pages, api_key=os.environ["GEMINI_API_KEY"], model=GEMINI_MODEL
+        )
+    except Exception:
+        return send(503, {"error": "The contract review could not finish. Try again later."})
+    return send(200, result)
+
+
 class handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.partition("?")[2] == CONTRACT_REVIEW_QUERY:
+            return _uploaded_contract_review(self, status_only=True)
+        return self.send_error(501, "Unsupported method")
+
     def do_OPTIONS(self):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-HOF-Contract-Consent")
         self.end_headers()
 
     def do_POST(self):
+        if self.path.partition("?")[2] == CONTRACT_REVIEW_QUERY:
+            return _uploaded_contract_review(self)
         try:
             length = int(self.headers.get("Content-Length", "0") or "0")
             if length <= 0 or length > MAX_BODY_BYTES:
