@@ -77,3 +77,34 @@ was removed after it failed on the new URL variable while the behavior passed.
 Local Chrome with a fictional PDF and intercepted Gemini requests passed at
 390px and 1280px. It verified PDF media type, original download size, cited-page
 navigation, focus return, file replacement, and account changes.
+
+## November 25 production-base integration
+
+Ported the candidate onto verified production `5d1567fa3` and kept the
+current shared viewer's keyboard focus and inert background. The upload
+review uses the pinned Gemini 3.1 Flash-Lite model and minimal thinking.
+The existing structured offer review retains its model configuration.
+Google documents inline PDF input for this model and lists standard paid
+prices of $0.25 per million input tokens and $1.50 per million output
+tokens. The app still makes one ungrounded call per review and limits input
+to 2 MB and 25 pages and output to 1,600 tokens. The selection UI describes
+Google's processing and possible limited logging. The activation condition
+remains off by default.
+
+Read-only production catalog inspection confirmed the existing
+`hof_consume_ai_offer_review_rate_limit(text, integer)` RPC is executable by
+`service_role` and denied to browser and anonymous roles. No allowance was
+consumed. Forty-three focused Python tests and eleven Node tests passed.
+Offline Chrome at 390px and 1280px verified consent before upload,
+readable findings, literal model text, PDF page targeting, keyboard focus
+return, and account cleanup using a fictional three-page PDF. No paid
+account settings or provider behavior were exercised.
+
+Before activation, confirm the existing key's project has approved active
+billing and data handling, verify spend headroom, and run one authorized
+fictional end-to-end review. No customer PDF was transmitted and no
+deployment was made.
+
+- [Google Gemini 3.1 Flash-Lite model](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite)
+- [Google Gemini API standard pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite)
+- [Google Gemini API paid terms](https://ai.google.dev/gemini-api/terms#data-use-paid)

@@ -9,6 +9,7 @@ from pypdf import PdfReader
 
 MAX_PDF_BYTES = 2 * 1024 * 1024
 MAX_PDF_PAGES = 25
+REVIEW_MODEL = "gemini-3.1-flash-lite"
 CHECK_LABELS = {
     "water": "Water disclosure (§7I)",
     "broker_compensation": "Broker compensation (§12B)",
@@ -109,9 +110,9 @@ def _normalize_review(result, page_count):
     return {"form": form, "pageCount": page_count, "checks": [checks[key] for key in CHECK_LABELS]}
 
 
-def review_pdf(body, page_count, *, api_key, model):
+def review_pdf(body, page_count, *, api_key):
     response = httpx.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        f"https://generativelanguage.googleapis.com/v1beta/models/{REVIEW_MODEL}:generateContent",
         headers={"x-goog-api-key": api_key},
         json={
             "systemInstruction": {"parts": [{"text": REVIEW_INSTRUCTIONS}]},
@@ -120,6 +121,7 @@ def review_pdf(body, page_count, *, api_key, model):
             }}, {"text": "Review this PDF using the checklist."}]}],
             "generationConfig": {
                 "temperature": 0.1, "maxOutputTokens": 1600,
+                "thinkingConfig": {"thinkingLevel": "MINIMAL"},
                 "responseMimeType": "application/json", "responseSchema": RESPONSE_SCHEMA,
             },
         },

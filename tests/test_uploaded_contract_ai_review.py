@@ -12,6 +12,16 @@ AGENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
 
 class UploadedContractReviewTests(unittest.TestCase):
+    def test_uploads_remain_disabled_until_explicitly_enabled_with_a_gemini_key(self):
+        for environment, expected in (
+            ({"GEMINI_API_KEY": "fixture"}, False),
+            ({"ENABLE_GEMINI_CONTRACT_REVIEW": "true", "GOOGLE_API_KEY": "fixture"}, False),
+            ({"ENABLE_GEMINI_CONTRACT_REVIEW": "true", "GEMINI_API_KEY": " "}, False),
+            ({"ENABLE_GEMINI_CONTRACT_REVIEW": "true", "GEMINI_API_KEY": "fixture"}, True),
+        ):
+            with self.subTest(expected=expected), patch.dict(api.os.environ, environment, clear=True):
+                self.assertIs(api._contract_review_enabled(), expected)
+
     def request(self, pdf=b"%PDF-fictional", **headers):
         return SimpleNamespace(
             path="/api/ai-offer-review?mode=contract-review",
@@ -80,7 +90,7 @@ class UploadedContractReviewTests(unittest.TestCase):
                 self.assertEqual(send.call_args.args[1], expected)
                 allowance.assert_called_once_with(AGENT)
                 if allowed:
-                    review.assert_called_once_with(pdf, pages, api_key="fictional-key", model=api.GEMINI_MODEL)
+                    review.assert_called_once_with(pdf, pages, api_key="fictional-key")
                 else:
                     review.assert_not_called()
 
@@ -108,11 +118,14 @@ class UploadedContractReviewTests(unittest.TestCase):
             "parts": [{"text": json.dumps(data)}]
         }}]}
         with patch.object(contract.httpx, "post", return_value=response) as post:
-            result = contract.review_pdf(b"fixture", 1, api_key="fixture-secret", model="fixture-model")
+            result = contract.review_pdf(b"fixture", 1, api_key="fixture-secret")
         post.assert_called_once()
         self.assertNotIn("fixture-secret", post.call_args.args[0])
+        self.assertTrue(post.call_args.args[0].endswith("/gemini-3.1-flash-lite:generateContent"))
         body = post.call_args.kwargs["json"]
         self.assertNotIn("tools", body)
+        self.assertEqual(body["generationConfig"]["maxOutputTokens"], 1600)
+        self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": "MINIMAL"})
         self.assertIn("inlineData", body["contents"][0]["parts"][0])
         self.assertEqual(result["checks"][0]["page"], 1)
         rows[0]["page"] = 2

@@ -741,8 +741,7 @@ def _contract_review_enabled():
     # Enable only after the existing Gemini project is verified to use the
     # approved paid-service data terms and the release's spend is authorized.
     return (os.environ.get("ENABLE_GEMINI_CONTRACT_REVIEW") == "true"
-            and bool(os.environ.get("GEMINI_API_KEY"))
-            and bool(re.fullmatch(r"[a-zA-Z0-9_.-]+", GEMINI_MODEL)))
+            and bool(os.environ.get("GEMINI_API_KEY", "").strip()))
 
 
 def _contract_review_role(user_id):
@@ -806,7 +805,7 @@ def _uploaded_contract_review(request, *, status_only=False):
         if not _contract_review_allowance(user_id):
             return send(429, {"error": "The contract review limit was reached. Try again later."})
         result = contract_ai_review.review_pdf(
-            body, pages, api_key=os.environ["GEMINI_API_KEY"], model=GEMINI_MODEL
+            body, pages, api_key=os.environ["GEMINI_API_KEY"].strip()
         )
     except Exception:
         return send(503, {"error": "The contract review could not finish. Try again later."})
