@@ -108,3 +108,25 @@ deployment was made.
 - [Google Gemini 3.1 Flash-Lite model](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite)
 - [Google Gemini API standard pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite)
 - [Google Gemini API paid terms](https://ai.google.dev/gemini-api/terms#data-use-paid)
+
+## November 25 evening integration
+
+Integrated production `be97061aa34181b10971724d7a1693c22e56c662` by normal
+merge. The existing offer review retains the deployed Gemini continuity,
+response validation and provider-error privacy fixes. The owner buyer QA
+comparison remains present. The new upload-review shell is v238, distinct
+from the deployed v237 shell, so installed clients can receive the feature
+when released.
+
+The new ordinary-offer request fixture needed its request path after adding
+the upload route. The initial focused run had four fixture errors. Supplying
+the ordinary endpoint path corrected the fixture, and all 38 focused tests
+passed across uploaded review, existing offer review, cost control, source
+accuracy, shared PDF preview and buyer QA boundary. Both offline cache tests
+passed. Offline Chrome at 390px and 1280px verified consent, literal findings,
+cited pages, keyboard return and account cleanup with intercepted requests.
+Release preflight passed against the production base. No layout changed.
+
+This checkpoint remains local. Provider account data terms, spend allowance
+and one fictional provider review remain unverified. No provider request,
+activation, account setting change or deployment was made.
