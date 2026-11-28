@@ -130,3 +130,34 @@ Release preflight passed against the production base. No layout changed.
 This checkpoint remains local. Provider account data terms, spend allowance
 and one fictional provider review remain unverified. No provider request,
 activation, account setting change or deployment was made.
+
+## November 28 current-production integration
+
+Merged verified production d3b863fb4fd2f5ca96fbd86ca846bc4b6e6b5217 into
+the existing disabled review candidate. The only conflict was the public-shell
+version marker; candidate v242 follows deployed v241. The index merged cleanly,
+retaining co-buyer search, seller listing access, browser onboarding, corrected
+acquisition units and the protected buyer QA/readback behavior. Relative to
+current production, the application changes remain scoped to uploaded review
+and its shared PDF page-link support. There is no new dependency or migration.
+
+95 focused tests passed in 1.566 seconds with two explicit private TXR-1101
+source skips. Coverage includes upload review, existing offer review, request
+limits, source accuracy, shared PDF preview, buyer QA boundary, released admin
+card rendering, co-buyer API search and seller API behavior. The two skipped
+seller source tests are unchanged from production; no new source verification
+is claimed. The actual-card runtime tests preserve released event units.
+
+The existing review limits remain 2 MB, 25 pages, one Gemini call and 1,600
+output tokens, with separate per-user/shared rate-limit scopes. Hosted limit
+state was not consumed or changed. The activation flag remains absent/off by
+default, and no account, key or billing setting changed. Model/transport,
+consent text, review UI and response schema were not redesigned in this merge.
+
+The shared PDF-preview and offline-shell Node checks passed. The real-browser
+visual review remains the November 25 evidence; no fresh integrated browser
+review is claimed while the owner has the Expo authentication handoff. No
+browser interaction was attempted during that handoff. Full final-candidate
+regression, approved provider configuration/budget, a fictional end-to-end
+provider run and normal release gates remain required before activation.
+No paid call, customer PDF transmission, build, preview or deployment occurred.
