@@ -12,6 +12,25 @@ AGENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
 
 class UploadedContractReviewTests(unittest.TestCase):
+    def test_response_schema_uses_google_rest_schema_type_enums(self):
+        # Google's public v1beta discovery Schema.type enum, inspected Nov 28.
+        # responseSchema is the typed Google Schema, not arbitrary JSON Schema.
+        # https://generativelanguage.googleapis.com/$discovery/rest?version=v1beta
+        allowed = {'STRING', 'NUMBER', 'INTEGER', 'BOOLEAN', 'ARRAY', 'OBJECT', 'NULL'}
+
+        def check(node):
+            self.assertIn(node['type'], allowed)
+            for child in node.get('properties', {}).values():
+                check(child)
+            if 'items' in node:
+                check(node['items'])
+
+        check(contract.RESPONSE_SCHEMA)
+        self.assertEqual(contract.RESPONSE_SCHEMA['properties']['form']['enum'],
+                         ['texas_resale', 'unsupported', 'unreadable'])
+        row = contract.RESPONSE_SCHEMA['properties']['checks']['items']
+        self.assertEqual(row['properties']['status']['enum'], list(contract.STATUSES))
+
     def test_uploads_remain_disabled_until_explicitly_enabled_with_a_gemini_key(self):
         for environment, expected in (
             ({"GEMINI_API_KEY": "fixture"}, False),
@@ -125,6 +144,8 @@ class UploadedContractReviewTests(unittest.TestCase):
         body = post.call_args.kwargs["json"]
         self.assertNotIn("tools", body)
         self.assertEqual(body["generationConfig"]["maxOutputTokens"], 1600)
+        self.assertEqual(body["generationConfig"]["responseSchema"], contract.RESPONSE_SCHEMA)
+        self.assertEqual(body["generationConfig"]["responseSchema"]["type"], 'OBJECT')
         self.assertEqual(body["generationConfig"]["thinkingConfig"], {"thinkingLevel": "MINIMAL"})
         self.assertIn("inlineData", body["contents"][0]["parts"][0])
         self.assertEqual(result["checks"][0]["page"], 1)

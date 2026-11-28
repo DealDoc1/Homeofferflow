@@ -20,19 +20,20 @@ CHECK_LABELS = {
 }
 STATUSES = ("observed", "needs_review", "not_visible")
 RESPONSE_SCHEMA = {
-    "type": "object",
+    # responseSchema uses Google's REST Schema.Type enum spellings.
+    "type": "OBJECT",
     "properties": {
-        "form": {"type": "string", "enum": ["texas_resale", "unsupported", "unreadable"]},
+        "form": {"type": "STRING", "enum": ["texas_resale", "unsupported", "unreadable"]},
         "checks": {
-            "type": "array",
+            "type": "ARRAY",
             "maxItems": len(CHECK_LABELS),
             "items": {
-                "type": "object",
+                "type": "OBJECT",
                 "properties": {
-                    "key": {"type": "string", "enum": list(CHECK_LABELS)},
-                    "status": {"type": "string", "enum": list(STATUSES)},
-                    "page": {"type": "integer"},
-                    "note": {"type": "string"},
+                    "key": {"type": "STRING", "enum": list(CHECK_LABELS)},
+                    "status": {"type": "STRING", "enum": list(STATUSES)},
+                    "page": {"type": "INTEGER"},
+                    "note": {"type": "STRING"},
                 },
                 "required": ["key", "status", "page", "note"],
             },
