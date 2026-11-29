@@ -6161,6 +6161,13 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
         </div>
 
         <div class="admin-section">
+          <h4>Stripe Test Webhook Verification</h4>
+          ${metrics.stripeTestWebhookSecretConfigured
+            ? '<div class="admin-empty">The dedicated test-mode webhook verification key is configured. This status does not expose its value.</div>'
+            : '<div class="notice gold"><strong>Configuration required:</strong> Add the Stripe test endpoint signing secret as <code>STRIPE_TEST_WEBHOOK_SECRET</code> in Vercel Production. The legacy test-key fallback remains supported; configure the dedicated key to match the Stripe test endpoint. The live signing key remains separate; verified test events are acknowledged and ignored before billing state changes. This status never exposes a secret.</div>'}
+        </div>
+
+        <div class="admin-section">
           <h4>Signing Webhook Verification</h4>
           ${metrics.signwellWebhookVerificationConfigured
             ? '<div class="admin-empty">SignWell webhook verification configuration is present. This status does not expose the verification value.</div>'
