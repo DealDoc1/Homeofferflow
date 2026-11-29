@@ -123,9 +123,107 @@ class SubscriptionLifecycleSecurityTests(unittest.TestCase):
         self.assertIn('"delivery_verified"', source)
         self.assertIn('"delivery_completed"', source)
         self.assertIn('"delivery_failed"', source)
-        self.assertIn('"bodyBytes", "signaturePresent", "eventType", "liveMode", "signatureSource", "outcome", "durationMs", "errorType"', source)
+        self.assertIn('"bodyBytes", "signaturePresent", "eventType", "liveMode", "signatureSource", "outcome", "durationMs", "errorType", "httpStatus"', source)
         self.assertNotIn('"rawBody"', source)
         self.assertNotIn('"Stripe-Signature": sig_header', source)
+
+    def test_best_effort_webhook_failures_log_types_and_status_without_raw_details(self):
+        request = webhook.handler.__new__(webhook.handler)
+        request._stripe_get_subscription = lambda *_args: (_ for _ in ()).throw(
+            RuntimeError("private-stripe-response-fixture")
+        )
+        request._patch_subscription_by_stripe_subscription_id = lambda *_args: None
+
+        class FailedResponse:
+            status_code = 502
+            text = "private-provider-response-fixture"
+
+        class FailedClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def post(self, *args, **kwargs):
+                return FailedResponse()
+
+        class RaisingClient(FailedClient):
+            def __enter__(self):
+                raise RuntimeError("private-transport-exception-fixture")
+
+        session = {"id": "cs_test_qa", "customer_email": "qa@example.com"}
+        with patch.object(webhook, "RESEND_API_KEY", "test-resend-key"), \
+             patch.object(webhook, "SUPABASE_URL", "https://database.example"), \
+             patch.object(webhook, "SUPABASE_SERVICE_ROLE_KEY", "test-service-key"), \
+             patch.object(webhook.httpx, "Client", FailedClient), \
+             patch("builtins.print") as printed:
+            request._handle_invoice_status({"subscription": "sub_test"}, "active")
+            request._deliver_seller_checkout_receipt(session, "seller_prep")
+            request._record_partner_onboarding_event("partner_onboarding", "paid", "setup")
+            request._deliver_partner_onboarding_email(session, "opaque-qa-token", "2026-11-01")
+
+        logs = "\n".join(str(call.args[0]) for call in printed.call_args_list if call.args)
+        self.assertIn('"stripe_subscription_refresh_failed"', logs)
+        self.assertIn('"seller_payment_receipt_failed"', logs)
+        self.assertIn('"partner_onboarding_telemetry_failed"', logs)
+        self.assertIn('"partner_onboarding_email_failed"', logs)
+        self.assertIn('"errorType":"RuntimeError"', logs)
+        self.assertIn('"httpStatus":502', logs)
+        self.assertNotIn("private-stripe-response-fixture", logs)
+        self.assertNotIn("private-provider-response-fixture", logs)
+        self.assertNotIn("private-transport-exception-fixture", logs)
+
+        with patch.object(webhook, "RESEND_API_KEY", "test-resend-key"), \
+             patch.object(webhook, "SUPABASE_URL", "https://database.example"), \
+             patch.object(webhook, "SUPABASE_SERVICE_ROLE_KEY", "test-service-key"), \
+             patch.object(webhook.httpx, "Client", RaisingClient), \
+             patch("builtins.print") as printed:
+            request._deliver_seller_checkout_receipt(session, "seller_prep")
+            request._record_partner_onboarding_event("partner_onboarding", "paid", "setup")
+            request._deliver_partner_onboarding_email(session, "opaque-qa-token", "2026-11-01")
+
+        logs = "\n".join(str(call.args[0]) for call in printed.call_args_list if call.args)
+        self.assertEqual(logs.count('"errorType":"RuntimeError"'), 3)
+        self.assertNotIn("private-transport-exception-fixture", logs)
+
+    def test_webhook_failure_ledger_log_omits_provider_and_database_error_text(self):
+        event = {
+            "id": "evt_log_privacy_test",
+            "livemode": True,
+            "type": "customer.subscription.updated",
+            "data": {"object": {"id": "sub_test"}},
+        }
+        raw = json.dumps(event).encode()
+        request = webhook.handler.__new__(webhook.handler)
+        request.headers = {"Content-Length": str(len(raw)), "Stripe-Signature": "test"}
+        request.rfile = io.BytesIO(raw)
+        request._verify_stripe_signature = lambda *_args: True
+        request._claim_webhook_event = lambda *_args: True
+        request._handle_subscription_event = lambda *_args: (_ for _ in ()).throw(
+            RuntimeError("private-billing-error-fixture")
+        )
+        request._record_webhook_event = lambda *_args: (_ for _ in ()).throw(
+            ValueError("private-database-response-fixture")
+        )
+        captured = {}
+        request._send_json = lambda code, body: captured.update(code=code, body=body)
+
+        with patch("builtins.print") as printed:
+            request.do_POST()
+
+        logs = "\n".join(str(call.args[0]) for call in printed.call_args_list if call.args)
+        self.assertEqual(captured["code"], 500)
+        self.assertEqual(captured["body"], {"error": "Webhook processing failed."})
+        self.assertIn('"delivery_failed"', logs)
+        self.assertIn('"failure_ledger_update_failed"', logs)
+        self.assertIn('"errorType":"RuntimeError"', logs)
+        self.assertIn('"errorType":"ValueError"', logs)
+        self.assertNotIn("private-billing-error-fixture", logs)
+        self.assertNotIn("private-database-response-fixture", logs)
 
     def setUp(self):
         checkout.STRIPE_SECRET_KEY = "sk_test_example"

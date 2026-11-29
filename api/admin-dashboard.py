@@ -16,6 +16,7 @@ import httpx
 from pypdf import PdfReader, PdfWriter
 from lib import agent_contract_timeline
 from lib import agent_subscription
+from lib.stripe_webhook_readiness import stripe_test_webhook_secret_configured
 from lib import listing_workspace_creation, listing_workspace_offer_comparison, seller_lead_creation
 from lib import platform_form_source_upload as platform_source
 from lib import partner_marketplace_agreement
@@ -57,6 +58,7 @@ class SignatureDeliveryUnavailable(RuntimeError):
 # This is deliberately a boolean-only health signal. The dashboard must never
 # receive the webhook identifier or verification key itself.
 SIGNWELL_WEBHOOK_VERIFICATION_CONFIGURED = bool(os.environ.get("SIGNWELL_WEBHOOK_ID"))
+STRIPE_TEST_WEBHOOK_SECRET_CONFIGURED = stripe_test_webhook_secret_configured(os.environ)
 # Restricted TXR signing is deliberately opt-in.  A source/authorization gate
 # alone is not enough; the completed signed-PDF release gate must remain in
 # force before this is enabled in production.
@@ -9550,6 +9552,7 @@ class handler(BaseHTTPRequestHandler):
                 "qaVerifiedCount": len([item for item in qa_scenarios if item.get("current_status") in {"passed", "staging_passed", "production"}]),
                 "releaseCount": len(releases),
                 "stripeWebhookEventCount": len(stripe_webhook_events),
+                "stripeTestWebhookSecretConfigured": STRIPE_TEST_WEBHOOK_SECRET_CONFIGURED,
                 "stripeWebhookEventTypeCounts": stripe_webhook_event_type_counts,
                 "stripeWebhookProcessedCount": len([
                     item for item in stripe_webhook_events if item.get("processing_state") == "processed"
