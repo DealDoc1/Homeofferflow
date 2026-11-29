@@ -43,6 +43,8 @@ class ShowingSigningQATests(unittest.TestCase):
         self.assertNotIn('embedded_signing', payload)
         self.assertEqual({r['email'] for r in payload['recipients']}, {'andrewchri@gmail.com', 'brewbqinfo@gmail.com'})
         self.assertTrue(payload['name'].startswith(qa.DOCUMENT_PREFIX))
+        self.assertEqual(payload['metadata']['replaces_document_id'], qa.PREVIOUS_DOCUMENT_ID)
+        self.assertIn('expired QA invitation', payload['message'])
         self.assertEqual(hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest(), qa.FIELDS_SHA256)
 
     def test_source_and_changed_map_reject_before_any_send(self):
@@ -71,6 +73,7 @@ class ShowingSigningQATests(unittest.TestCase):
         self.assertNotIn('from tests', source); self.assertNotIn('getpass', source)
 
     def test_corrected_revision_cannot_reuse_the_superseded_provider_map(self):
-        self.assertEqual(qa.QA_REVISION, 'txr-1508-2026-10-13-provider-clearance-v2')
+        self.assertEqual(qa.QA_REVISION, 'txr-1508-2026-11-29-expired-replacement-v3')
+        self.assertEqual(qa.PREVIOUS_QA_REVISION, 'txr-1508-2026-10-13-provider-clearance-v2')
         self.assertEqual(qa.RENDER_REVISION, 'txr-1508-2026-10-13-provider-clearance-v3')
         self.assertNotEqual(qa.FIELDS_SHA256, 'ecdca46053742c57022595ccc7723737ca02c54571ce6f934cb40ec31e927e60')
