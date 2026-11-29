@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler
 import httpx
 from pypdf import PdfReader, PdfWriter
 from lib import agent_contract_timeline
+from lib import agent_subscription
 from lib import listing_workspace_creation, listing_workspace_offer_comparison, seller_lead_creation
 from lib import platform_form_source_upload as platform_source
 from lib import partner_marketplace_agreement
@@ -714,6 +715,11 @@ _AGENT_OFFER_CARD_SELECT = ",".join(
         "legacy_offer_price": "legacy_offer_price:offer_data->>offerPrice",
     }.get(field, field) for field in _AGENT_OFFER_CARD_FIELDS
 )
+
+
+async def _agent_subscription(user):
+    """Read only the verified owner's subscription display fields."""
+    return await agent_subscription.load_subscription(user, _get)
 
 
 async def _agent_offer_history(user, offset=0, limit=25, *, view="workspace"):
@@ -10024,6 +10030,20 @@ class handler(BaseHTTPRequestHandler):
                 return
             raw_body = self.rfile.read(length)
             data = json.loads(raw_body.decode("utf-8"))
+            if data.get("action") == "load_agent_subscription":
+                if set(data) != {"action"}:
+                    _json(self, 400, {"error": "The subscription request does not accept client account or billing data."})
+                    return
+                try:
+                    subscription = asyncio.run(_agent_subscription(user))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except RuntimeError:
+                    _json(self, 503, {"error": "Your subscription could not be loaded. Please try again."})
+                    return
+                _json(self, 200, {"ok": True, "subscription": subscription})
+                return
             if data.get("action") == "upload_platform_form_source":
                 source = asyncio.run(platform_source._upload_source(user, raw_body))
                 _json(self, 201, {"ok": True, "source": source})

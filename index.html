@@ -6708,6 +6708,21 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
   }
 
 
+  window.hofLoadAgentSubscription = async function(session = hofAuth.session) {
+    if (!session?.user) return null;
+    if (!session.access_token) throw new Error('Sign in again to load your subscription.');
+    const response = await fetch('/api/admin-dashboard', {
+      method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer ' + session.access_token},
+      body:JSON.stringify({action:'load_agent_subscription'})
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload.ok !== true || !Object.prototype.hasOwnProperty.call(payload, 'subscription')) {
+      throw new Error(payload.error || 'Your subscription could not be loaded.');
+    }
+    return payload.subscription;
+  };
+
   function getBillingMonth(date = new Date()) {
     return date.getUTCFullYear() + '-' + String(date.getUTCMonth() + 1).padStart(2, '0');
   }
@@ -6736,39 +6751,35 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
   }
 
   async function loadOrCreateSubscription() {
-    const client = getSupabaseClient();
-    const user = hofAuth.session?.user;
-    if (!client || !user) return null;
+    const requestVersion = (window.__hofSubscriptionReadVersion || 0) + 1;
+    window.__hofSubscriptionReadVersion = requestVersion;
+    const session = window.hofAuth?.session;
+    const user = session?.user;
+    const accountId = user?.id;
+    const token = session?.access_token;
+    const epoch = window.__hofAccountProfileEpoch;
+    const isCurrent = () => window.__hofSubscriptionReadVersion === requestVersion &&
+      window.hofAuth?.session?.user?.id === accountId &&
+      window.hofAuth?.session?.access_token === token && window.__hofAccountProfileEpoch === epoch;
+    if (!user) return null;
 
     const role = hofAuth.role === 'investor' ? 'investor' : 'agent';
     const defaultPlan = role === 'investor' ? 'investor_starter' : 'agent_starter';
 
     try {
-      const existing = await client.from('hof_subscriptions').select('*').eq('user_id', user.id).maybeSingle();
-      if (existing.error) throw existing.error;
-
-      if (existing.data) {
-        hofAuth.subscription = existing.data;
+      const existing = await window.hofLoadAgentSubscription();
+      if (!isCurrent()) return null;
+      if (existing) {
+        hofAuth.subscription = existing;
         renderSubscriptionCard();
-        return existing.data;
+        return existing;
       }
 
-      const payload = {
-        user_id: user.id,
-        role,
-        plan: defaultPlan,
-        status: 'beta',
-        packet_limit: role === 'investor' ? 15 : 10,
-        updated_at: new Date().toISOString()
-      };
-
-      const inserted = await client.from('hof_subscriptions').insert(payload).select('*').single();
-      if (inserted.error) throw inserted.error;
-      hofAuth.subscription = inserted.data;
-      void logOfferEvent(null, 'subscription_shell_created', 'beta', 'Beta subscription shell created automatically.', { plan: defaultPlan, role });
+      hofAuth.subscription = { status: 'beta', plan: defaultPlan, packet_limit: role === 'investor' ? 15 : 10 };
       renderSubscriptionCard();
-      return inserted.data;
+      return hofAuth.subscription;
     } catch (err) {
+      if (!isCurrent()) return null;
       console.warn('Subscription load/create failed:', err);
       hofAuth.subscription = { status: 'beta', plan: defaultPlan, packet_limit: role === 'investor' ? 15 : 10 };
       renderSubscriptionCard();
@@ -23581,9 +23592,17 @@ function hofSpreadsheetCsvCell(value) {
   };
 
   root.loadOrCreateSubscription = async function loadSubscription() {
-    const client = root.getSupabaseClient?.();
-    const user = root.hofAuth?.session?.user;
-    if (!client || !user) return null;
+    const requestVersion = (root.__hofSubscriptionReadVersion || 0) + 1;
+    root.__hofSubscriptionReadVersion = requestVersion;
+    const session = root.hofAuth?.session;
+    const user = session?.user;
+    const accountId = user?.id;
+    const token = session?.access_token;
+    const epoch = root.__hofAccountProfileEpoch;
+    const isCurrent = () => root.__hofSubscriptionReadVersion === requestVersion &&
+      root.hofAuth?.session?.user?.id === accountId &&
+      root.hofAuth?.session?.access_token === token && root.__hofAccountProfileEpoch === epoch;
+    if (!user) return null;
     const role = root.hofAuth?.role === 'investor' ? 'investor' : 'agent';
     const platformAdmin = typeof root.isCurrentAdmin === 'function' && root.isCurrentAdmin();
     const fallback = {
@@ -23597,10 +23616,11 @@ function hofSpreadsheetCsvCell(value) {
       packet_limit:role === 'investor' ? 15 : 10
     };
     try {
-      const result = await client.from('hof_subscriptions').select('*').eq('user_id',user.id).maybeSingle();
-      if (result.error) throw result.error;
-      root.hofAuth.subscription = result.data || fallback;
+      const subscription = await root.hofLoadAgentSubscription?.();
+      if (!isCurrent()) return null;
+      root.hofAuth.subscription = subscription || fallback;
     } catch(error) {
+      if (!isCurrent()) return null;
       console.warn('Subscription load failed:', error);
       root.hofAuth.subscription = fallback;
     }
