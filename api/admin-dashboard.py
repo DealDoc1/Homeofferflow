@@ -106,6 +106,8 @@ BROKERAGE_INVITE_EMAIL_RE = re.compile(r"(?=.{3,254}$)[^@\s]+@[^@\s]+\.[^@\s]+$"
 BROKERAGE_BRAND_COLOR_RE = re.compile(r"#[0-9a-fA-F]{6}$")
 BROKERAGE_BRANDING_BUCKET = "brokerage-branding"
 TXR_1101_FORM_CODE = "TXR-1101"
+TXR_1102_FORM_CODE = "TXR-1102"
+TXR_LISTING_FORM_CODES = frozenset({TXR_1101_FORM_CODE, TXR_1102_FORM_CODE})
 TXR_1501_FORM_CODE = "TXR-1501"
 TXR_1506_FORM_CODE = "TXR-1506"
 TXR_1507_FORM_CODE = "TXR-1507"
@@ -144,6 +146,7 @@ BROKERAGE_TXR_FORM_CODES = (
 )
 TXR_SIGNING_FORM_CODES = {
     TXR_1101_FORM_CODE,
+    TXR_1102_FORM_CODE,
     TXR_1501_FORM_CODE,
     TXR_1506_FORM_CODE,
     TXR_1507_FORM_CODE,
@@ -165,6 +168,7 @@ TXR_SIGNING_FORM_CODES = {
 # have no map revision and are therefore never mistaken for current-map QA.
 TXR_RENDER_REVISIONS = {
     TXR_1101_FORM_CODE: "txr-1101-2026-06-15-overlay-v2",
+    TXR_1102_FORM_CODE: "txr-1102-2026-01-05-overlay-v1",
     "TXR-1501": "txr-1501-2026-09-18-continuation-pagination-v2",
     "TXR-1506": "txr-1506-2026-09-18-answer-continuation-v2",
     "TXR-1507": "txr-1507-2026-09-18-continuation-pagination-v3",
@@ -183,6 +187,7 @@ TXR_RENDER_REVISIONS = {
 
 TXR_SIGNING_MAP_REVISIONS = {
     TXR_1101_FORM_CODE: "txr-1101-2026-06-15-execution-v1",
+    TXR_1102_FORM_CODE: "txr-1102-2026-01-05-overlay-v1",
     TXR_1948_FORM_CODE: "txr-1948-2026-09-18-continuation-candidate-v2",
     TXR_1917_FORM_CODE: "txr-1917-2026-09-18-execution-candidate-v2",
     TXR_1905_FORM_CODE: "txr-1905-2026-09-18-execution-candidate-v2",
@@ -207,6 +212,7 @@ TXR_SIGNING_MAP_REVISIONS = {
 # receiving an otherwise valid document with stale signature geometry.
 TXR_SIGNING_MAP_REVISION_ENFORCED_FORM_CODES = {
     TXR_1101_FORM_CODE,
+    TXR_1102_FORM_CODE,
     TXR_1501_FORM_CODE,
     TXR_1506_FORM_CODE,
     TXR_1507_FORM_CODE,
@@ -3762,9 +3768,40 @@ def _parse_txr_1101_draft(data):
     return {"form_source_id": source_id, "client_names": parsed.pop("client_names"), "agreement_data": parsed}
 
 
+def _parse_txr_1102_draft(data):
+    """Keep lease-listing answer validation shared with the reviewed renderer."""
+    from lib.txr_1102 import validate_answers
+    if data.get("formCode") != TXR_1102_FORM_CODE:
+        raise ValueError("Only TXR-1102 is available through this action.")
+    try:
+        source_id = str(uuid.UUID(str(data.get("formSourceId") or "")))
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError("Choose an available lease-listing agreement from the HomeOfferFlow library.")
+    answers = data.get("agreementData")
+    if not isinstance(answers, dict) or "client_names" in answers or "_for_signing" in answers:
+        raise ValueError("Enter the lease-listing details using the named landlord fields.")
+    parsed = validate_answers({**answers, "client_names": data.get("clientNames")})
+    return {"form_source_id": source_id, "client_names": parsed.pop("client_names"), "agreement_data": parsed}
+
+
 def _txr1101_stored_answers(agreement_data, client_names=None):
     """Validate saved answers while excluding only server-owned delivery metadata."""
     from lib.txr_1101 import validate_answers
+    metadata = {signwell_delivery.JOURNAL_KEY, "client_emails", "broker_signer", "signing_map_revision",
+                "signwellStatus", "signwellDocumentId", "signwellLastStatusRefresh"}
+    if not isinstance(agreement_data, dict):
+        raise ValueError("The saved listing agreement details are unavailable.")
+    answers = {key: value for key, value in agreement_data.items() if key not in metadata}
+    if client_names is not None:
+        if "client_names" in answers and answers["client_names"] != client_names:
+            raise ValueError("The saved listing agreement parties do not match.")
+        answers["client_names"] = client_names
+    return validate_answers(answers)
+
+
+def _txr1102_stored_answers(agreement_data, client_names=None):
+    """Validate saved answers while excluding only server-owned delivery metadata."""
+    from lib.txr_1102 import validate_answers
     metadata = {signwell_delivery.JOURNAL_KEY, "client_emails", "broker_signer", "signing_map_revision",
                 "signwellStatus", "signwellDocumentId", "signwellLastStatusRefresh"}
     if not isinstance(agreement_data, dict):
@@ -4863,16 +4900,16 @@ async def _create_representation_draft(user, data, form_code, parser):
     return rows[0]
 
 
-async def _create_txr_1101_draft(user, data):
+async def _create_listing_agreement_draft(user, data, form_code, parser):
     try:
-        record = await _create_representation_draft(user, data, TXR_1101_FORM_CODE, _parse_txr_1101_draft)
+        record = await _create_representation_draft(user, data, form_code, parser)
     except (RuntimeError, httpx.RequestError, json.JSONDecodeError) as exc:
         raise ListingSaveUnconfirmed("The save could not be confirmed. Check your saved documents before trying again.") from exc
-    parsed = _parse_txr_1101_draft(data)
+    parsed = parser(data)
     expected_answers = {**parsed["agreement_data"],
-                        "signing_map_revision": TXR_SIGNING_MAP_REVISIONS[TXR_1101_FORM_CODE]}
+                        "signing_map_revision": TXR_SIGNING_MAP_REVISIONS[form_code]}
     if (not isinstance(record, dict) or record.get("agent_user_id") != user["id"]
-            or record.get("form_code") != TXR_1101_FORM_CODE
+            or record.get("form_code") != form_code
             or record.get("form_source_id") != parsed["form_source_id"]
             or record.get("client_names") != parsed["client_names"]
             or record.get("agreement_data") != expected_answers
@@ -4881,8 +4918,8 @@ async def _create_txr_1101_draft(user, data):
     return record
 
 
-async def _update_txr_1101_draft(user, data):
-    parsed = _parse_txr_1101_draft(data)
+async def _update_listing_agreement_draft(user, data, form_code, parser, source_label):
+    parsed = parser(data)
     try:
         agreement_id = str(uuid.UUID(str(data.get("agreementId") or "")))
     except (TypeError, ValueError, AttributeError):
@@ -4890,25 +4927,30 @@ async def _update_txr_1101_draft(user, data):
     expected = _agreement_text(data.get("updatedAt"), "Saved document version", 80)
     query = (f"id=eq.{urllib.parse.quote(agreement_id)}"
              f"&agent_user_id=eq.{urllib.parse.quote(user['id'])}"
-             f"&form_code=eq.{TXR_1101_FORM_CODE}&status=in.(draft,failed)&signwell_document_id=is.null")
-    existing = await _get("hof_standalone_agreements?" + query + "&select=id,updated_at&limit=1")
+             f"&form_code=eq.{form_code}&status=in.(draft,failed)&signwell_document_id=is.null")
+    existing = await _get("hof_standalone_agreements?" + query + "&select=id,updated_at,agreement_data&limit=1")
     if not existing:
         raise PermissionError("That unsent listing agreement is unavailable. Sent or tracked documents cannot be changed.")
+    saved_answers = existing[0].get("agreement_data")
+    if not isinstance(saved_answers, dict):
+        raise ListingSaveUnconfirmed("The saved document could not be confirmed. Refresh it before changing its details.")
+    if saved_answers.get(signwell_delivery.JOURNAL_KEY):
+        raise PermissionError("This document has a recorded signing attempt. Refresh your saved documents before changing it.")
     if str(existing[0].get("updated_at") or "") != expected:
         raise ValueError("This document changed in another window. Refresh it before saving your changes.")
     sources = await _get(
         "hof_brokerage_form_sources?"
-        f"id=eq.{urllib.parse.quote(parsed['form_source_id'])}&form_code=eq.{TXR_1101_FORM_CODE}"
+        f"id=eq.{urllib.parse.quote(parsed['form_source_id'])}&form_code=eq.{form_code}"
         "&status=eq.approved&authorization_attested=is.true&select=id,brokerage_id,source_revision&limit=1"
     )
     if not sources:
-        raise ValueError("Choose an available sale-listing agreement from the HomeOfferFlow library.")
+        raise ValueError(f"Choose an available {source_label} agreement from the HomeOfferFlow library.")
     source = sources[0]
     record = {"brokerage_id": source["brokerage_id"], "form_source_id": source["id"],
               "source_revision": source["source_revision"], "status": "draft",
               "client_names": parsed["client_names"],
               "agreement_data": {**parsed["agreement_data"],
-                                 "signing_map_revision": TXR_SIGNING_MAP_REVISIONS[TXR_1101_FORM_CODE]},
+                                 "signing_map_revision": TXR_SIGNING_MAP_REVISIONS[form_code]},
               "updated_at": datetime.now(timezone.utc).isoformat()}
     try:
         async with httpx.AsyncClient(timeout=12) as client:
@@ -4932,10 +4974,26 @@ async def _update_txr_1101_draft(user, data):
         version_confirmed = False
     if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
             or rows[0].get("id") != agreement_id or rows[0].get("agent_user_id") != user["id"]
-            or rows[0].get("form_code") != TXR_1101_FORM_CODE or not version_confirmed
+            or rows[0].get("form_code") != form_code or not version_confirmed
             or any(rows[0].get(key) != value for key, value in record.items() if key != "updated_at")):
         raise ListingSaveUnconfirmed("The saved changes could not be confirmed. Refresh this document before trying again.")
     return rows[0]
+
+
+async def _create_txr_1101_draft(user, data):
+    return await _create_listing_agreement_draft(user, data, TXR_1101_FORM_CODE, _parse_txr_1101_draft)
+
+
+async def _update_txr_1101_draft(user, data):
+    return await _update_listing_agreement_draft(user, data, TXR_1101_FORM_CODE, _parse_txr_1101_draft, "sale-listing")
+
+
+async def _create_txr_1102_draft(user, data):
+    return await _create_listing_agreement_draft(user, data, TXR_1102_FORM_CODE, _parse_txr_1102_draft)
+
+
+async def _update_txr_1102_draft(user, data):
+    return await _update_listing_agreement_draft(user, data, TXR_1102_FORM_CODE, _parse_txr_1102_draft, "lease-listing")
 
 
 async def _create_txr_1507_draft(user, data):
@@ -5867,6 +5925,67 @@ async def _assemble_owned_listing_packet(user, render_data, listing_pdf):
     return assemble_listing_packet(render_data, listing_pdf, fields, documents=documents)
 
 
+async def _assemble_owned_lease_listing_packet(user, render_data, listing_pdf):
+    """Resolve private rental documents; never infer landlord or tenant facts."""
+    from lib.listing_packet import PreparedDocument, assemble_lease_listing_packet
+    from lib.lease_disclosures import SOURCES, prepare_lease_disclosure
+    from lib.txr_1102 import build_signwell_fields_txr1102
+    documents, pending = [], {}
+    if "A" in render_data["addenda"]:
+        try:
+            record = await _agent_iabs_profile_record(user)
+        except AgentIabsProfileMissing:
+            pending["A"] = "Upload your brokerage-approved IABS under My IABS."
+        else:
+            pdf, _ = await _agent_iabs_profile_pdf(user, expected_id=record["id"],
+                                                  expected_updated_at=record["updated_at"])
+            documents.append(PreparedDocument("A", pdf, [], {}, hashlib.sha256(pdf).hexdigest()))
+    role = "associate" if render_data["signer_plan"] == "clients_and_associate" else "broker"
+    mapping = {str(number): str(number) for number in range(1, len(render_data["client_names"]) + 1)}
+    mapping[role] = role
+    for code, form_code in (("B", "TXR-2015"), ("C", "TXR-2008")):
+        if code not in render_data["addenda"]:
+            continue
+        spec = SOURCES[form_code]
+        rows = await _get("hof_brokerage_form_sources?"
+            f"form_code=eq.{form_code}&source_revision=eq.{spec['revision']}"
+            "&status=eq.approved&authorization_attested=is.true"
+            "&select=id,brokerage_id,form_code,source_revision,status,authorization_attested,source_sha256,storage_bucket,storage_path"
+            "&order=updated_at.desc,id.desc&limit=1")
+        if not rows:
+            pending[code] = "The approved rental disclosure is not available in the library."
+            continue
+        source = rows[0]
+        path = source.get("storage_path")
+        try:
+            uuid.UUID(str(source.get("id")))
+            office = str(uuid.UUID(str(source.get("brokerage_id"))))
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError("The rental disclosure source could not be confirmed.") from None
+        if (source.get("form_code") != form_code or source.get("source_revision") != spec["revision"]
+                or source.get("status") != "approved" or source.get("authorization_attested") is not True
+                or source.get("source_sha256") != spec["sha256"]
+                or source.get("storage_bucket") != "brokerage-form-sources"
+                or not isinstance(path, str) or len(path) > 500
+                or not path.startswith(office + "/") or not path.endswith(".pdf")
+                or any(part in {"", ".", ".."} for part in path.split("/"))):
+            raise ValueError("The rental disclosure differs from the reviewed private source.")
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(f"{SUPABASE_URL}/storage/v1/object/brokerage-form-sources/"
+                f"{urllib.parse.quote(path, safe='/')}", headers=_headers())
+        if (response.status_code != 200 or len(response.content) > 10_485_760
+                or hashlib.sha256(response.content).hexdigest() != spec["sha256"]):
+            raise RuntimeError("The reviewed rental disclosure could not be loaded.")
+        prepared = prepare_lease_disclosure(form_code, response.content, render_data)
+        documents.append(PreparedDocument(code, prepared.pdf, prepared.fields, mapping,
+            prepared.content_fingerprint, prepared.checkbox_groups, prepared.conditional_rules,
+            remaining_actions=prepared.remaining_actions))
+    fields = build_signwell_fields_txr1102(render_data, client_count=len(render_data["client_names"]),
+        page_count=len(PdfReader(BytesIO(listing_pdf)).pages))
+    return assemble_lease_listing_packet(render_data, listing_pdf, fields,
+                                         documents=documents, pending_reasons=pending)
+
+
 def _listing_packet_confirmation(user, agreement, context):
     value = {"owner": user["id"], "agreement": agreement["id"],
         "packet": context["listing_packet_fingerprint"], "source": context["source_sha256"],
@@ -5911,7 +6030,7 @@ async def _render_owned_representation_agreement(user, agreement, *, for_signing
     if professional_context is None:
         if agreement.get("form_code") in (TXR_BUYER_SELLER_SIGNING_FORM_CODES | SELLER_ONLY_SIGNING_FORM_CODES | BUYER_ONLY_SIGNING_FORM_CODES):
             professional_context = {"brokerage": {}, "profile": {}}
-        elif agreement.get("form_code") == TXR_1101_FORM_CODE:
+        elif agreement.get("form_code") in TXR_LISTING_FORM_CODES:
             professional_context = await _representation_professional_context(user, include_listing_contacts=True)
         else:
             professional_context = await _representation_professional_context(user)
@@ -5928,8 +6047,10 @@ async def _render_owned_representation_agreement(user, agreement, *, for_signing
         "_for_signing": bool(for_signing),
         "compensation": {key: agreement_data.get(key, "") for key in compensation_keys},
     }
-    if agreement.get("form_code") == TXR_1101_FORM_CODE:
-        render_data = _txr1101_stored_answers(agreement_data, agreement.get("client_names") or [])
+    if agreement.get("form_code") in TXR_LISTING_FORM_CODES:
+        validator = (_txr1101_stored_answers if agreement["form_code"] == TXR_1101_FORM_CODE
+                     else _txr1102_stored_answers)
+        render_data = validator(agreement_data, agreement.get("client_names") or [])
         render_data["_for_signing"] = bool(for_signing)
         if "broker_notice_contacts" in render_data:
             brokerage = {**brokerage, **render_data["broker_notice_contacts"]}
@@ -5949,10 +6070,15 @@ async def _render_owned_representation_agreement(user, agreement, *, for_signing
         render_revision = TXR_RENDER_REVISIONS.get(agreement.get("form_code"))
         if render_revision:
             fingerprint_context["render_revision"] = render_revision
-    if agreement.get("form_code") == TXR_1101_FORM_CODE:
-        from lib.txr_1101 import render_txr_1101
-        listing_pdf = render_txr_1101(response.content, render_data, brokerage, profile)
-        packet = await _assemble_owned_listing_packet(user, render_data, listing_pdf)
+    if agreement.get("form_code") in TXR_LISTING_FORM_CODES:
+        if agreement["form_code"] == TXR_1101_FORM_CODE:
+            from lib.txr_1101 import render_txr_1101
+            listing_pdf = render_txr_1101(response.content, render_data, brokerage, profile)
+            packet = await _assemble_owned_listing_packet(user, render_data, listing_pdf)
+        else:
+            from lib.txr_1102 import render_txr_1102
+            listing_pdf = render_txr_1102(response.content, render_data, brokerage, profile)
+            packet = await _assemble_owned_lease_listing_packet(user, render_data, listing_pdf)
         if fingerprint_context is not None:
             fingerprint_context["listing_packet"] = packet.manifest
             fingerprint_context["listing_packet_fingerprint"] = packet.content_fingerprint
@@ -6086,6 +6212,8 @@ def _standalone_signer_labels(agreement):
     """Return non-sensitive signer labels in stored recipient order."""
     names = agreement.get("client_names") or []
     form_code = str(agreement.get("form_code") or "")
+    if form_code == TXR_1102_FORM_CODE:
+        return [f"Landlord {index}" for index in range(1, len(names) + 1)]
     if form_code == TXR_1101_FORM_CODE or form_code in SELLER_ONLY_SIGNING_FORM_CODES:
         return [f"Seller {index}" for index in range(1, len(names) + 1)]
     if form_code in BUYER_ONLY_SIGNING_FORM_CODES:
@@ -6160,7 +6288,7 @@ async def _standalone_signing_recipients(user, agreement, client_emails, *, prof
     if role is None:
         return _txr_signwell_recipients(agreement, client_emails, {}, {})
     context = (await _representation_professional_context(user, include_listing_contacts=True)
-               if agreement.get("form_code") == TXR_1101_FORM_CODE
+               if agreement.get("form_code") in TXR_LISTING_FORM_CODES
                else await _representation_professional_context(user))
     saved_broker = (agreement.get("agreement_data") or {}).get("broker_signer")
     if role == "broker":
@@ -6208,7 +6336,8 @@ async def _standalone_signing_recipient_preview(user, agreement_id):
     agreement = rows[0]
     if agreement.get("signwell_document_id") and not _tracked_signature_journal(agreement):
         raise PermissionError("This signature request already has a provider record. Refresh its status before sending again.")
-    if str(agreement.get("form_code") or "") not in TXR_SIGNING_FORM_CODES:
+    # Lease review is read-only; dispatch retains its separate release allowlist.
+    if str(agreement.get("form_code") or "") not in (TXR_SIGNING_FORM_CODES | {TXR_1102_FORM_CODE}):
         raise ValueError("This document is not available for signing.")
     names = agreement.get("client_names") or []
     if not names:
@@ -6216,9 +6345,11 @@ async def _standalone_signing_recipient_preview(user, agreement_id):
     saved_emails = (agreement.get("agreement_data") or {}).get("client_emails")
     emails = saved_emails if (_tracked_signature_journal(agreement) and isinstance(saved_emails, list)
                              and len(saved_emails) == len(names)) else [""] * len(names)
-    if agreement.get("form_code") == TXR_1101_FORM_CODE and not _tracked_signature_journal(agreement):
-        answers = _txr1101_stored_answers(agreement.get("agreement_data") or {}, names)
-        if answers["foreign_person"] == "unanswered":
+    if agreement.get("form_code") in TXR_LISTING_FORM_CODES and not _tracked_signature_journal(agreement):
+        validator = (_txr1101_stored_answers if agreement["form_code"] == TXR_1101_FORM_CODE
+                     else _txr1102_stored_answers)
+        answers = validator(agreement.get("agreement_data") or {}, names)
+        if agreement["form_code"] == TXR_1101_FORM_CODE and answers["foreign_person"] == "unanswered":
             return {"agreementId": agreement_uuid, "recipients": [],
                     "requiredAnswer": "foreign_person"}
         emails = [answers["client_email"], answers["client_email_2"]][:len(names)]
@@ -6236,7 +6367,7 @@ async def _standalone_signing_recipient_preview(user, agreement_id):
             recipient["emailEditable"] = True
             recipient["nameEditable"] = True
     result = {"agreementId": agreement_uuid, "recipients": recipients}
-    if agreement.get("form_code") == TXR_1101_FORM_CODE:
+    if agreement.get("form_code") in TXR_LISTING_FORM_CODES:
         packet_context = {}
         await _render_owned_representation_agreement(user, agreement,
             fingerprint_context=packet_context, professional_context=professional_context or None)
@@ -6245,6 +6376,11 @@ async def _standalone_signing_recipient_preview(user, agreement_id):
             "included": [row["label"] for row in manifest["included"]],
             "pending": [row["label"] for row in manifest["pending"]],
             "otherDocuments": manifest["other_documents"]}
+        if agreement["form_code"] == TXR_1102_FORM_CODE:
+            actions = [action for row in manifest["included"] for action in row.get("remaining_actions", [])]
+            if any(row["code"] == "C" for row in manifest["included"]):
+                actions.append("Lead pamphlet and report delivery remain separate from this signing packet.")
+            result["packet"]["remainingActions"] = list(dict.fromkeys(actions))
         result["packetFingerprint"] = _listing_packet_confirmation(user, agreement, packet_context)
     return result
 
@@ -6435,10 +6571,11 @@ async def _send_txr_agreement_for_signature(user, data):
     if form_code not in TXR_SIGNING_FORM_CODES:
         raise ValueError("This standalone form is not available for signing.")
     listing_answers = None
-    if form_code == TXR_1101_FORM_CODE:
-        listing_answers = _txr1101_stored_answers(agreement.get("agreement_data") or {},
+    if form_code in TXR_LISTING_FORM_CODES:
+        validator = _txr1101_stored_answers if form_code == TXR_1101_FORM_CODE else _txr1102_stored_answers
+        listing_answers = validator(agreement.get("agreement_data") or {},
                                                    agreement.get("client_names") or [])
-        if listing_answers.get("foreign_person") == "unanswered":
+        if form_code == TXR_1101_FORM_CODE and listing_answers.get("foreign_person") == "unanswered":
             raise ValueError("Confirm the seller's foreign-person status before sending. The draft remains saved for review.")
     client_names = agreement.get("client_names") or []
     client_emails = data.get("clientEmails")
@@ -6452,7 +6589,7 @@ async def _send_txr_agreement_for_signature(user, data):
         legacy_email = str((agreement.get("agreement_data") or {}).get("client_email") or "").strip()
         if legacy_email:
             client_emails = [legacy_email]
-    if form_code == TXR_1101_FORM_CODE and not client_emails:
+    if form_code in TXR_LISTING_FORM_CODES and not client_emails:
         client_emails = [listing_answers["client_email"], listing_answers["client_email_2"]][:len(client_names)]
     if len(client_emails) != len(client_names) or any(not _valid_email(email) for email in client_emails):
         raise ValueError("Provide one valid signing email for each signer.")
@@ -6473,13 +6610,13 @@ async def _send_txr_agreement_for_signature(user, data):
     rendered = await _render_owned_representation_agreement(
         user, agreement, for_signing=True, fingerprint_context=render_context,
         professional_context=professional_context or None)
-    if form_code == TXR_1101_FORM_CODE:
+    if form_code in TXR_LISTING_FORM_CODES:
         expected_packet = _listing_packet_confirmation(user, agreement, render_context)
         confirmed_packet = data.get("confirmedPacketFingerprint")
         if (not isinstance(confirmed_packet, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmed_packet)
                 or not secrets.compare_digest(expected_packet, confirmed_packet)):
             raise ValueError("The document package changed. Reopen Send for signature to review its current contents. Nothing was sent.")
-    fields = (render_context["listing_packet_fields"] if form_code == TXR_1101_FORM_CODE
+    fields = (render_context["listing_packet_fields"] if form_code in TXR_LISTING_FORM_CODES
               else _txr_signwell_fields(form_code, {"client_names": client_names, **agreement_data}, client_count,
                                         rendered_pdf=rendered))
     address_label = form_code.replace("-", " ")
@@ -6514,7 +6651,7 @@ async def _send_txr_agreement_for_signature(user, data):
             "test_mode": str(SIGNWELL_TEST_MODE).lower(),
         },
     }
-    if form_code == TXR_1101_FORM_CODE:
+    if form_code in TXR_LISTING_FORM_CODES:
         for name in ("checkbox_groups", "conditional_rules"):
             if render_context.get("listing_packet_" + name):
                 payload[name] = render_context["listing_packet_" + name]
@@ -7147,6 +7284,26 @@ class handler(BaseHTTPRequestHandler):
                     return
                 row = rows[0]
                 answers = _txr1101_stored_answers(row.get("agreement_data"), row.get("client_names"))
+                answers.pop("client_names", None)
+                _json(self, 200, {"agreement": {**row, "agreement_data": answers}})
+                return
+            if scope == "txr1102_draft":
+                try:
+                    agreement_id = str(uuid.UUID(str((query.get("agreement_id") or [""])[0])))
+                except (TypeError, ValueError, AttributeError):
+                    _json(self, 400, {"error": "Choose a saved listing agreement."})
+                    return
+                rows = asyncio.run(_get(
+                    "hof_standalone_agreements?"
+                    f"id=eq.{agreement_id}&agent_user_id=eq.{urllib.parse.quote(user['id'])}"
+                    "&form_code=eq.TXR-1102&status=in.(draft,failed)&signwell_document_id=is.null"
+                    "&select=id,form_code,form_source_id,client_names,agreement_data,status,updated_at&limit=1"
+                ))
+                if not rows:
+                    _json(self, 404, {"error": "That unsent listing agreement is unavailable. Refresh your saved documents."})
+                    return
+                row = rows[0]
+                answers = _txr1102_stored_answers(row.get("agreement_data"), row.get("client_names"))
                 answers.pop("client_names", None)
                 _json(self, 200, {"agreement": {**row, "agreement_data": answers}})
                 return
@@ -9889,7 +10046,7 @@ class handler(BaseHTTPRequestHandler):
                 _json(self, 201 if offer.get("created") else 200, {"ok": True, "offer": offer})
                 return
             if length > MAX_BODY_BYTES:
-                listing_action = data.get("action") in {"create_txr_1101_draft", "update_txr_1101_draft"}
+                listing_action = data.get("action") in {"create_txr_1101_draft", "update_txr_1101_draft", "create_txr_1102_draft", "update_txr_1102_draft"}
                 if not listing_action or length > MAX_LISTING_BODY_BYTES:
                     _json(self, 400, {"error": "Invalid request size."})
                     return
@@ -10109,6 +10266,14 @@ class handler(BaseHTTPRequestHandler):
                 return
             if data.get("action") == "update_txr_1101_draft":
                 draft = asyncio.run(_update_txr_1101_draft(user, data))
+                _json(self, 200, {"status": "ok", "agreement": draft})
+                return
+            if data.get("action") == "create_txr_1102_draft":
+                draft = asyncio.run(_create_txr_1102_draft(user, data))
+                _json(self, 201, {"status": "ok", "agreement": draft})
+                return
+            if data.get("action") == "update_txr_1102_draft":
+                draft = asyncio.run(_update_txr_1102_draft(user, data))
                 _json(self, 200, {"status": "ok", "agreement": draft})
                 return
             if data.get("action") == "create_txr_1501_draft":
