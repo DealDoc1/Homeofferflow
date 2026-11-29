@@ -635,6 +635,13 @@ class Txr1101ApiTests(unittest.TestCase):
         self.store.record['signwell_document_id']='already-prepared'
         self.assertEqual(self.post(self.update_body())[0],403)
 
+    def test_failed_listing_with_a_reserved_send_cannot_erase_delivery_evidence(self):
+        self.create();self.store.record['status']='failed'
+        self.store.record['agreement_data'][api.signwell_delivery.JOURNAL_KEY]={'phase':'unconfirmed'}
+        before=deepcopy(self.store.record)
+        self.assertEqual(self.post(self.update_body(listing_price='650000'))[0],403)
+        self.assertEqual(self.store.record,before)
+
     def test_update_race_and_empty_success_cannot_overwrite_or_claim_saved(self):
         for setting in ('race_update','empty_update'):
             self.create();body=self.update_body(listing_price='650000')

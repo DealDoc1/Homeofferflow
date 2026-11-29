@@ -10,10 +10,10 @@ const component=(type,long,short=long)=>({types:[type],long_name:long,short_name
 const complete=[component('street_number','42'),component('route','Example Road'),component('locality','Austin'),component('administrative_area_level_2','Travis County'),component('administrative_area_level_1','Texas','TX'),component('postal_code','78701')];
 function setup(){
   const elements=new Map(),events=[],timers=[],legacy=[],marked=[];
-  function field(id,value='old value',name=''){const el={id,name,value,isConnected:true,dataset:{},style:{},setAttribute(){},
+  function field(id,value='old value',name=''){const el={id,name,value,isConnected:true,dataset:{},style:{},closest(){return null;},setAttribute(){},
     dispatchEvent(e){events.push({id,type:e.type,values:Object.fromEntries([...elements].map(([key,node])=>[key,node.value]))});},focus(){}};elements.set(id,el);return el;}
   for(const id of ['propAddress','propCity','propCounty','propState','propZip','buyerMailAddr','clientCityStateZip','brandOfficeCity','brandOfficeState','brandOfficeZip','fsboPropertyAddress','fsboPropertyCity','fsboPropertyCounty','fsboPropertyState','fsboPropertyZip','fsboSellerEmail'])field(id);
-  const document={getElementById:id=>elements.get(id)||null,querySelector:selector=>selector.includes('clientCityStateZip')?elements.get('clientCityStateZip'):null,querySelectorAll:()=>[...elements.values()]};
+  const document={getElementById:id=>elements.get(id)||null,querySelector:selector=>selector.includes('clientCityStateZip')?elements.get('clientCityStateZip'):null,querySelectorAll:()=>[...elements.values()].filter(el=>el.dataset)};
   class LegacyAutocomplete {
     constructor(input){this.input=input;this.listeners={};this.place={};legacy.push(this);}
     addListener(name,fn){this.listeners[name]=fn;}
@@ -115,4 +115,21 @@ test('offer collection receives the new property without the previous county or 
 test('buyer collection retains the full selected mailing unit and postal suffix',()=>{
   const x=setup();x.c.fillBuyerMailAddressField([...complete,component('subpremise','5B'),component('postal_code_suffix','1234')]);
   assert.equal(collect(x,'step1').buyerMailAddr,'42 Example Road #5B, Austin, TX 78701-1234');
+});
+
+test('lease property and mailing selections update only their own form companions',()=>{
+  const x=setup(),fields=new Map();
+  for(const name of ['property_address','city','county','client_address','client_city_state_zip','broker_notice_address','broker_notice_city_state_zip'])fields.set(name,x.field('lease_'+name,'old lease value',name));
+  const form={querySelector:selector=>fields.get(selector.match(/name="([^"]+)"/)?.[1])||null};
+  x.elements.set('txr1102InterviewForm',form);
+  for(const input of fields.values())input.closest=selector=>['#txr1102InterviewForm','form'].includes(selector)?form:null;
+  const entries=x.c.addressAutocompleteInputs();
+  entries.find(([input])=>input===fields.get('property_address'))[1](complete);
+  assert.equal(fields.get('city').value,'Austin');assert.equal(fields.get('county').value,'Travis');
+  entries.find(([input])=>input===fields.get('client_address'))[1](complete);
+  assert.equal(fields.get('client_address').value,'42 Example Road');assert.equal(fields.get('client_city_state_zip').value,'Austin, TX 78701');
+  assert.equal(x.elements.get('clientCityStateZip').value,'old value');
+  fields.get('client_city_state_zip').value='stale location';
+  entries.find(([input])=>input===fields.get('client_address'))[1]([]);
+  assert.equal(fields.get('client_city_state_zip').value,'');
 });

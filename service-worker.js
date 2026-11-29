@@ -1,7 +1,7 @@
 // Bump the shell whenever a released public workflow changes. That makes an
 // already-installed app fetch the new worker and retire stale public pages.
 // The worker activates in the background but never reloads an open workflow.
-const SHELL_CACHE = 'homeofferflow-shell-v241';
+const SHELL_CACHE = 'homeofferflow-shell-v242';
 const SHELL_ASSETS = [
   // Keep installation lightweight. Public pages cache after the visitor has
   // actually opened them; preloading every guide would spend bandwidth for
@@ -14,6 +14,9 @@ const SHELL_ASSETS = [
   '/assets/trec-62-followup.js',
   '/assets/trec-38-8-followup.js',
   '/assets/trec-39-11-amendment.js',
+  '/assets/txr1101-interview.css',
+  '/assets/txr1101-interview.js',
+  '/assets/txr1102-interview.js',
   '/assets/seller-disclosure-interview.js',
   '/assets/saved-disclosure-attachment.js?v=20261022-summary1',
   '/assets/agent-landing-focus.css',

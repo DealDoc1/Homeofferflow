@@ -48,8 +48,9 @@ function setup() {
 for (const [workflow, packageLabel] of [
   ['sale_listing', 'Sale listing workspace'],
   ['lease_listing', 'Lease listing workspace'],
-]) test(`${workflow} continues directly and records a real workspace start only after the address question is ready`, () => {
+]) test(`${workflow} workspace fallback records a real start only after the address question is ready`, () => {
   const page = setup();
+  if (workflow === 'lease_listing') page.window.hofOpenAgentPackageInterview = () => false;
 
   page.window.startAgentWorkflow(workflow);
   assert.deepEqual(JSON.parse(JSON.stringify(page.calls)), [
@@ -85,6 +86,7 @@ for (const [workflow, packageLabel] of [
 
 for (const [workflow, expectedInterview] of [
   ['purchase', 'purchase'],
+  ['lease_listing', 'lease_listing'],
 ]) {
   test(`${workflow} opens Question 2 without also falling through to a workspace`, () => {
     const page = setup();

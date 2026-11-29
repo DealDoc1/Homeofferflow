@@ -136,6 +136,9 @@ def fetch_readiness(url: str, service_key: str) -> dict:
                 or core.get('sale_listing_ready') is not True):
             payload['ready'] = False
             payload['missing'] = [*(payload.get('missing') or []), 'sale-listing-txr1101:not-ready']
+        if not isinstance(core, dict) or core.get('lease_listing_ready') is not True:
+            payload['ready'] = False
+            payload['missing'] = [*(payload.get('missing') or []), 'lease-listing-txr1102:not-ready']
     return payload
 
 

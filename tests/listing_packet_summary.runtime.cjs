@@ -26,3 +26,15 @@ test('document labels and additional notes are escaped, never injected as markup
   assert.doesNotMatch(view,/<img|<script|<iframe/);
   assert.match(view,/&lt;img/);assert.match(view,/&lt;iframe/);
 });
+
+test('lease remaining actions stay open and distinct from included documents',()=>{
+ const view=root.formatListingPacket({pageCount:14,included:['Lease listing agreement','Rental flood disclosure','Lead-based paint disclosure for a lease'],pending:[],remainingActions:['Tenant receipt and signature remain to be completed.','Lead pamphlet and report delivery remain separate from this signing packet.']});
+ assert.match(view,/<details class="hof-listing-note" open>/);
+ assert.match(view,/<strong>Still required separately:<\/strong>/);
+ assert.match(view,/<li>Tenant receipt and signature remain to be completed\.<\/li>/);
+ assert.doesNotMatch(view,/You can send the prepared documents now/);
+});
+test('remaining actions escape markup and ignore non-string values',()=>{
+ const view=root.formatListingPacket({included:['Lease listing agreement'],pending:[],remainingActions:['<img src=x>',null,{},'']});
+ assert.doesNotMatch(view,/<img|\[object Object\]/);assert.match(view,/&lt;img src=x&gt;/);
+});
