@@ -28,6 +28,7 @@ class OperatorShowingSigningQATests(unittest.IsolatedAsyncioTestCase):
                    patch.object(MODULE, '_is_platform_admin', AsyncMock(return_value=True)),
                    patch.object(MODULE, '_get', AsyncMock(side_effect=[SCENARIO, [], [self.source]])),
                    patch.object(MODULE, '_patch', AsyncMock()),
+                   patch.object(MODULE, '_verify_expired_showing_predecessor', AsyncMock()),
                    patch.object(MODULE.httpx, 'AsyncClient', return_value=self.client),
                    patch.object(qa, 'build_packet', return_value=(b'%PDF synthetic', [[{'type': 'initials'}]], [])),
                    patch.object(qa, 'build_payload', return_value={'name': qa.DOCUMENT_PREFIX + '30cf21f132f8', 'test_mode': True})]
