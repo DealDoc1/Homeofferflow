@@ -4971,23 +4971,25 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
     );
   }
 
-  function adminLandingEventRate(actionCount, viewCount) {
+  function adminLandingEventRate(actionCount, viewCount, viewLabel = 'landing views') {
     const views = Number(viewCount);
     const actions = Number(actionCount || 0);
-    if (!Number.isFinite(views) || views <= 0) return 'no landing views recorded';
+    viewLabel = viewLabel === 'guide views' ? 'guide views' : 'landing views';
+    if (!Number.isFinite(views) || views <= 0) return `no ${viewLabel} recorded`;
     if (!Number.isFinite(actions) || actions < 0) return 'activity unavailable';
-    return `${(actions / views * 100).toFixed(1)} per 100 landing views`;
+    const units = viewLabel === 'guide views' ? 'per 100 guide views' : 'per 100 landing views';
+    return `${(actions / views * 100).toFixed(1)} ${units}`;
   }
 
-  function adminChannelEventRateSummary(viewCounts, actionCounts) {
+  function adminChannelEventRateSummary(viewCounts, actionCounts, viewLabel = 'landing views') {
     const views = viewCounts && typeof viewCounts === 'object' ? viewCounts : {};
     const actions = actionCounts && typeof actionCounts === 'object' ? actionCounts : {};
     const channels = [...new Set([...Object.keys(views), ...Object.keys(actions)])]
       .filter(channel => Number(views[channel] || 0) > 0 || Number(actions[channel] || 0) > 0)
       .sort((left, right) => Number(actions[right] || 0) - Number(actions[left] || 0) || left.localeCompare(right));
     return adminSafe(channels.map(channel =>
-      `${channel.replace(/_/g, ' ')} (${adminLandingEventRate(actions[channel], views[channel])})`).join(' · '),
-    'activity appears after the next landing visit or workspace start');
+      `${channel.replace(/_/g, ' ')} (${adminLandingEventRate(actions[channel], views[channel], viewLabel)})`).join(' · '),
+    viewLabel === 'guide views' ? 'activity appears after the next guide view or selection' : 'activity appears after the next landing visit or workspace start');
   }
 
   // Event metadata is inserted into a single-quoted inline handler for the
@@ -5939,12 +5941,12 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
           <div class="admin-metric">
             <div class="admin-metric-label">Texas FSBO Guide Funnel</div>
             <div class="admin-metric-value">${metrics.fsboGuideViewCount || 0} views</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">${metrics.fsboGuideCtaCount || 0} selected the free seller plan (${Number(metrics.fsboGuideCtaRate || 0).toFixed(1)}% of guide views).</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">${metrics.fsboGuideCtaCount || 0} selected the free seller plan (${adminLandingEventRate(metrics.fsboGuideCtaCount, metrics.fsboGuideViewCount, 'guide views')}).</div>
             <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Package interest: ${adminSafe(Object.entries(metrics.fsboGuidePackageCtaCounts || {}).filter(([, count]) => Number(count) > 0).map(([packageKey, count]) => `${packageKey.replace(/_/g, ' ')} (${count})`).join(' · '), 'package choices will appear after the next guide visit')}.</div>
             <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Organic / campaign channels: ${adminSafe(Object.entries(metrics.fsboGuideViewCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} views (${count})`).join(' · '), 'channel attribution begins with the next guide visit')}.</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Guide channel conversion: ${adminSafe(Object.entries(metrics.fsboGuideCtaRatesByChannel || {}).filter(([channel]) => Number(metrics.fsboGuideViewCountsByChannel?.[channel] || 0) > 0).map(([channel, rate]) => `${channel.replace(/_/g, ' ')} (${Number(rate).toFixed(1)}%)`).join(' · '), 'conversion appears after the next guide visit')}.</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Guide channel activity: ${adminChannelEventRateSummary(metrics.fsboGuideViewCountsByChannel, metrics.fsboGuideCtaCountsByChannel, 'guide views')}.</div>
             <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Channel CTA starts: ${adminSafe(Object.entries(metrics.fsboGuideCtaCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'channel CTA attribution begins with the next guide selection')}.</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Aggregate guide intent only; the completed intake keeps its existing campaign fields separately and no address, email, or seller details appear here.</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Repeat selections are activity, not matched-visitor conversion. The completed intake keeps its existing campaign fields separately and no address, email, or seller details appear here.</div>
           </div>
 
           <div class="admin-metric">
@@ -6076,10 +6078,10 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
           <div class="admin-metric">
             <div class="admin-metric-label">Seller / FSBO Leads</div>
             <div class="admin-metric-value">${metrics.sellerLeadCount || sellerLeads.length || 0}</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">${metrics.sellerLandingViewCount || 0} seller landing views · ${metrics.sellerLandingCtaCount || 0} intake starts (${Number(metrics.sellerLandingCtaRate || 0).toFixed(1)}%).</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">${metrics.sellerLandingSupportPathsExpandedCount || 0} visitors opened all seller support paths.</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Seller channels: views — ${adminSafe(Object.entries(metrics.sellerLandingViewCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'none yet')}; intake starts — ${adminSafe(Object.entries(metrics.sellerLandingCtaCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'none yet')}; conversion — ${adminSafe(Object.entries(metrics.sellerLandingCtaRatesByChannel || {}).filter(([channel]) => Number(metrics.sellerLandingViewCountsByChannel?.[channel] || 0) > 0).map(([channel, rate]) => `${channel.replace(/_/g, ' ')} (${Number(rate).toFixed(1)}%)`).join(' · '), 'none yet')}; support paths — ${adminSafe(Object.entries(metrics.sellerLandingSupportPathsExpandedCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'none yet')}.</div>
-            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Seller surface conversion: ${adminSafe(Object.entries(metrics.sellerLandingCtaRatesBySurface || {}).filter(([surface]) => Number(metrics.sellerLandingViewCountsBySurface?.[surface] || 0) > 0).map(([surface, rate]) => `${surface.replace(/_/g, ' ')} (${Number(rate).toFixed(1)}%)`).join(' · '), 'receipt and guide cohorts appear after the next seller visit')}</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">${metrics.sellerLandingViewCount || 0} seller landing views · ${metrics.sellerLandingCtaCount || 0} intake starts (${adminLandingEventRate(metrics.sellerLandingCtaCount, metrics.sellerLandingViewCount)}).</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">${metrics.sellerLandingSupportPathsExpandedCount || 0} support-path expansions. Repeat actions and direct intake entries are activity, not matched-visitor conversion.</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Seller channels: views — ${adminSafe(Object.entries(metrics.sellerLandingViewCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'none yet')}; intake starts — ${adminSafe(Object.entries(metrics.sellerLandingCtaCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'none yet')}; activity — ${adminChannelEventRateSummary(metrics.sellerLandingViewCountsByChannel, metrics.sellerLandingCtaCountsByChannel)}; support paths — ${adminSafe(Object.entries(metrics.sellerLandingSupportPathsExpandedCountsByChannel || {}).filter(([, count]) => Number(count) > 0).map(([channel, count]) => `${channel.replace(/_/g, ' ')} (${count})`).join(' · '), 'none yet')}.</div>
+            <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Seller surface activity: ${adminChannelEventRateSummary(metrics.sellerLandingViewCountsBySurface, metrics.sellerLandingCtaCountsBySurface)}.</div>
             <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Intake progress: ${Number(metrics.sellerIntakeEventCounts?.fsbo_intake_opened || 0)} opened · ${Number(metrics.sellerIntakeEventCounts?.fsbo_package_selected || 0)} package choices · ${Number(metrics.sellerIntakeEventCounts?.fsbo_required_fields_missing || 0)} incomplete attempts · ${Number(metrics.sellerIntakeEventCounts?.fsbo_request_submission_started || 0)} submissions started · ${Number(metrics.sellerIntakeEventCounts?.fsbo_request_saved || 0)} saved · ${Number(metrics.sellerPlanDownloadCount || 0)} plans downloaded · ${Number(metrics.sellerPlanPrintedCount || 0)} plans printed · ${Number(metrics.sellerPlanCopiedCount || 0)} plans copied · ${Number(metrics.sellerPlanSharedCount || 0)} plans shared · ${Number(metrics.sellerSupportContactOpenedCount || 0)} support conversations opened.</div>
             <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Saved-plan notices: ${Number(metrics.sellerRequestReceiptViewedCount || 0)} reopened · ${Number(metrics.sellerRequestReceiptClearedCount || 0)} dismissed.</div>
             <div class="admin-metric-label" style="margin-top:.2rem;color:var(--gray-light)">Selected package interest: ${adminSafe(Object.entries(metrics.sellerPackageSelectionCounts || {}).map(([packageKey, count]) => `${packageKey.replace(/_/g, ' ')} (${count})`).join(' · '), 'package choices will appear after the next intake visit')}</div>
