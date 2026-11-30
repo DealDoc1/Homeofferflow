@@ -8,9 +8,9 @@ const end = html.indexOf('  async function loadAdminDashboard(', start);
 assert.ok(start >= 0 && end > start);
 
 function harness(phase, message = 'Scoped result') {
-  const nodes = Object.fromEntries(['Purchase', 'Showing', 'Amendment', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups'].flatMap(scope => [
+  const nodes = Object.fromEntries(['Purchase', 'Showing', 'Amendment', 'ConsumerNotice', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups'].flatMap(scope => [
     ['admin' + scope + 'SigningTestStatus', { textContent: '' }],
-    ['admin' + scope + 'SigningTestSend', { textContent: 'Send', disabled: false }],
+    ['admin' + scope + 'SigningTestSend', { textContent: 'Send', disabled: scope === 'ConsumerNotice' }],
   ]));
   const requests = [];
   const ctx = vm.createContext({ hofAuth: { session: { access_token: 'FAKE' } },
@@ -20,7 +20,7 @@ function harness(phase, message = 'Scoped result') {
   vm.runInContext(html.slice(start, end), ctx);
   return { ctx, nodes, requests };
 }
-for (const [scope, actionPrefix, widget] of [['purchase', 'purchase', 'Purchase'], ['showing', 'showing', 'Showing'], ['amendment', 'amendment', 'Amendment'], ['listing-lead', 'listing_lead', 'ListingLead'], ['listing-package', 'listing_package', 'ListingPackage'], ['lease-listing', 'lease_listing', 'LeaseListing'], ['buyer-package', 'buyer_package', 'BuyerPackage'], ['buyer-empty-groups', 'buyer_package_empty_groups', 'BuyerEmptyGroups']]) {
+for (const [scope, actionPrefix, widget] of [['purchase', 'purchase', 'Purchase'], ['showing', 'showing', 'Showing'], ['amendment', 'amendment', 'Amendment'], ['consumer-notice', 'consumer_notice', 'ConsumerNotice'], ['listing-lead', 'listing_lead', 'ListingLead'], ['listing-package', 'listing_package', 'ListingPackage'], ['lease-listing', 'lease_listing', 'LeaseListing'], ['buyer-package', 'buyer_package', 'BuyerPackage'], ['buyer-empty-groups', 'buyer_package_empty_groups', 'BuyerEmptyGroups']]) {
   for (const send of [false, true]) test(`${scope} ${send ? 'send' : 'check'} uses only its fixed action and status`, async () => {
     const h = harness('created'), button = { textContent: 'Original', disabled: false };
     await h.ctx.runPurchaseSigningTest(send, button, scope);
@@ -28,9 +28,9 @@ for (const [scope, actionPrefix, widget] of [['purchase', 'purchase', 'Purchase'
     assert.deepEqual(JSON.parse(h.requests[0].input.body), { action: `${send ? 'send' : 'check'}_${actionPrefix}_signing_test` });
     assert.equal(h.nodes[`admin${widget}SigningTestStatus`].textContent, 'Scoped result');
     assert.equal(h.nodes[`admin${widget}SigningTestSend`].disabled, true);
-    for (const other of ['Purchase', 'Showing', 'Amendment', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups'].filter(value => value !== widget)) {
+    for (const other of ['Purchase', 'Showing', 'Amendment', 'ConsumerNotice', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups'].filter(value => value !== widget)) {
       assert.equal(h.nodes[`admin${other}SigningTestStatus`].textContent, '');
-      assert.equal(h.nodes[`admin${other}SigningTestSend`].disabled, false);
+      assert.equal(h.nodes[`admin${other}SigningTestSend`].disabled, other === 'ConsumerNotice');
     }
     assert.equal(button.textContent, 'Original');
   });
@@ -79,4 +79,17 @@ test('an ambiguous lease QA response leaves send disabled and permits read-only 
   assert.equal(check.disabled, false);
   assert.match(h.nodes.adminLeaseListingSigningTestStatus.textContent, /could not be confirmed/);
   assert.equal(h.nodes.adminPurchaseSigningTestStatus.textContent, '');
+});
+
+test('consumer-notice send starts disabled and requires a not-started check', async () => {
+  assert.match(html, /id="adminConsumerNoticeSigningTestSend"[^>]*disabled/);
+  const h = harness('not_started');
+  h.nodes.adminConsumerNoticeSigningTestSend.disabled = true;
+  await h.ctx.runPurchaseSigningTest(false, {textContent: 'Check'}, 'consumer-notice');
+  assert.equal(h.nodes.adminConsumerNoticeSigningTestSend.disabled, false);
+  for (const phase of ['started', 'created', 'unconfirmed', 'completed']) {
+    const recorded = harness(phase);
+    await recorded.ctx.runPurchaseSigningTest(false, {textContent: 'Check'}, 'consumer-notice');
+    assert.equal(recorded.nodes.adminConsumerNoticeSigningTestSend.disabled, true);
+  }
 });
