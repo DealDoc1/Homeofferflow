@@ -1983,12 +1983,37 @@ async def _showing_signing_qa(user, *, send=False):
     return await _purchase_signing_qa(user, send=send, _spec=spec)
 
 
+async def _verify_expired_amendment_predecessor():
+    """Check the fixed historical matrix without changing its reservation."""
+    from lib import amendment_signing_qa as qa
+    message = "The prior amendment QA packet could not be verified as expired. Nothing was sent."
+    try:
+        runs = await _get(
+            f"hof_qa_runs?id=eq.{qa.PREVIOUS_RUN_ID}"
+            "&select=id,scenario_id,release_name,environment,status,notes&limit=1"
+        )
+        if not isinstance(runs, list) or len(runs) != 1:
+            raise ValueError(message)
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(
+                "https://www.signwell.com/api/v1/documents/" + qa.PREVIOUS_DOCUMENT_ID,
+                headers={"X-Api-Key": SIGNWELL_API_KEY},
+                follow_redirects=False,
+            )
+        document = response.json() if response.status_code == 200 else None
+        if not qa.expired_predecessor_matches(runs[0], document):
+            raise ValueError(message)
+    except Exception:
+        raise ValueError(message) from None
+
+
 async def _amendment_signing_qa(user, *, send=False):
     """Fixed amendment matrix through the existing reserved QA sender."""
     from types import SimpleNamespace
     from lib import amendment_signing_qa as qa
 
     async def build():
+        await _verify_expired_amendment_predecessor()
         sources = await _get(
             "hof_brokerage_form_sources?form_code=eq.TREC-39-11"
             "&status=eq.approved&authorization_attested=is.true"
