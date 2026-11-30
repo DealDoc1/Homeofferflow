@@ -5646,6 +5646,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
       purchase: ['Purchase', 'send_purchase_signing_test', 'check_purchase_signing_test'],
       showing: ['Showing', 'send_showing_signing_test', 'check_showing_signing_test'],
       amendment: ['Amendment', 'send_amendment_signing_test', 'check_amendment_signing_test'],
+      'consumer-notice': ['ConsumerNotice', 'send_consumer_notice_signing_test', 'check_consumer_notice_signing_test'],
       'listing-lead': ['ListingLead', 'send_listing_lead_signing_test', 'check_listing_lead_signing_test'],
       'listing-package': ['ListingPackage', 'send_listing_package_signing_test', 'check_listing_package_signing_test'],
       'lease-listing': ['LeaseListing', 'send_lease_listing_signing_test', 'check_lease_listing_signing_test'],
@@ -6197,6 +6198,12 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
             <button id="adminAmendmentSigningTestSend" type="button" class="admin-contact-action" onclick="runPurchaseSigningTest(true, this, 'amendment')">Send one amendment test</button>
             <button type="button" class="admin-contact-action" onclick="runPurchaseSigningTest(false, this, 'amendment')">Check amendment test</button>
             <div id="adminAmendmentSigningTestStatus" class="admin-empty" role="status" aria-live="polite">Check first. A recorded attempt cannot be sent again.</div>
+          </details><details style="margin-top:1rem;">
+            <summary>Consumer-notice remaining signing test</summary>
+            <p class="admin-muted">One nonbinding TXR-1506 test for the two approved inboxes. Covers only the missing broker and long-name cases, including continuation initials. The ordinary associate case is already covered.</p>
+            <button id="adminConsumerNoticeSigningTestSend" type="button" class="admin-contact-action" disabled onclick="runPurchaseSigningTest(true, this, 'consumer-notice')">Send one consumer-notice test</button>
+            <button type="button" class="admin-contact-action" onclick="runPurchaseSigningTest(false, this, 'consumer-notice')">Check consumer-notice test</button>
+            <div id="adminConsumerNoticeSigningTestStatus" class="admin-empty" role="status" aria-live="polite">Check first. A recorded attempt cannot be sent again.</div>
           </details><details style="margin-top:1rem;">
             <summary>Listing lead disclosure test</summary>
             <p class="admin-muted">One fictional TREC 56-0 packet for the same two test inboxes. Checks seller choices, required explanations and signature placement. Fields are checked before invitations; client documents are unchanged.</p>

@@ -2043,6 +2043,44 @@ async def _amendment_signing_qa(user, *, send=False):
     return await _purchase_signing_qa(user, send=send, _spec=spec)
 
 
+async def _consumer_notice_signing_qa(user, *, send=False):
+    """Only uncovered fixed notice cases through the reserved QA sender."""
+    from types import SimpleNamespace
+    from lib import consumer_notice_signing_qa as qa
+
+    async def build():
+        sources = await _get(
+            "hof_brokerage_form_sources?form_code=eq.TXR-1506"
+            "&status=eq.approved&authorization_attested=is.true"
+            "&select=id,source_revision,source_sha256,storage_bucket,storage_path"
+            "&order=updated_at.desc&limit=1"
+        )
+        if (not isinstance(sources, list) or len(sources) != 1
+                or not isinstance(sources[0], dict)
+                or sources[0].get("source_revision") not in {"06-15-26", "2026-06-15"}
+                or sources[0].get("source_sha256") != qa.SOURCE_SHA256):
+            raise ValueError("The reviewed consumer-notice source is unavailable. Nothing was sent.")
+        source = sources[0]
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.get(
+                    f"{SUPABASE_URL}/storage/v1/object/"
+                    f"{urllib.parse.quote(str(source['storage_bucket']), safe='')}/"
+                    f"{urllib.parse.quote(str(source['storage_path']), safe='/')}",
+                    headers=_headers(), follow_redirects=False)
+        except Exception:
+            raise ValueError("The consumer-notice source could not be loaded. Nothing was sent.") from None
+        if response.status_code != 200 or not response.content.startswith(b"%PDF"):
+            raise ValueError("The consumer-notice source could not be loaded. Nothing was sent.")
+        return qa.build_packet(response.content)
+
+    spec = SimpleNamespace(**{key: getattr(qa, key) for key in (
+        "QA_OPERATOR_EMAILS", "QA_REVISION", "QA_SCENARIO", "QA_RECIPIENTS",
+        "REVIEWED_SOURCE_COMMIT", "DOCUMENT_PREFIX", "QA_TITLE", "QA_DESCRIPTION",
+        "RENDER_REVISION", "TEST_LABEL")}, build_packet=build, build_payload=qa.build_payload)
+    return await _purchase_signing_qa(user, send=send, _spec=spec)
+
+
 async def _brokerage_admin_context(user):
     if not user:
         return None
@@ -10435,6 +10473,12 @@ class handler(BaseHTTPRequestHandler):
                 if set(data) != {"action"}:
                     raise ValueError("The signing test does not accept custom recipients or document settings.")
                 result = asyncio.run(_amendment_signing_qa(user, send=data["action"] == "send_amendment_signing_test"))
+                _json(self, 200, {"ok": True, "signingTest": result})
+                return
+            if data.get("action") in {"send_consumer_notice_signing_test", "check_consumer_notice_signing_test"}:
+                if set(data) != {"action"}:
+                    raise ValueError("The signing test does not accept custom recipients or document settings.")
+                result = asyncio.run(_consumer_notice_signing_qa(user, send=data["action"] == "send_consumer_notice_signing_test"))
                 _json(self, 200, {"ok": True, "signingTest": result})
                 return
             if data.get("action") in {"send_listing_lead_signing_test", "check_listing_lead_signing_test"}:
