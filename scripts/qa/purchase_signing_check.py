@@ -45,18 +45,45 @@ def _build_packet():
     return runtime_packet()
 
 
-def layout_fingerprint(packet, fields, cases):
-    """Pin every visible glyph position and signing box, not serialization IDs."""
+CANONICAL_LAYOUT_FINGERPRINT_REVISION = "visible-glyph-positions-v2"
+
+
+def _layout_pages(packet, *, canonical=False):
     pages = []
     with pdfplumber.open(BytesIO(packet)) as document:
         for page in document.pages:
+            glyphs = [[c["text"], c["fontname"].split("+")[-1],
+                       *[round(c[key], 3) for key in ("x0", "x1", "top", "bottom", "size")]]
+                      for c in page.chars]
+            if canonical:
+                # Equivalent nonoverlapping draw operations may be serialized
+                # in a different order. Keep every glyph and its exact position.
+                glyphs.sort()
             pages.append({
                 "size": [page.width, page.height],
-                "glyphs": [[c["text"], c["fontname"].split("+")[-1],
-                            *[round(c[key], 3) for key in ("x0", "x1", "top", "bottom", "size")]]
-                           for c in page.chars],
+                "glyphs": glyphs,
             })
-    value = {"pages": pages, "fields": fields, "cases": cases}
+    return pages
+
+
+def layout_fingerprint(packet, fields, cases):
+    """Retain the legacy fingerprint contract and its existing review pins."""
+    value = {"pages": _layout_pages(packet), "fields": fields, "cases": cases}
+    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def canonical_layout_fingerprint(packet, fields, cases):
+    """Versioned glyph/field review pin; raw PDF hashes remain separate evidence.
+
+    Case content-stream hashes can include nonvisible resource names. Retain
+    their full diagnostic manifests, but exclude those hashes from this pin.
+    Source pins and rendered/signed-PDF visual review remain independently required.
+    """
+    semantic_cases = [{key: value for key, value in case.items() if key != "content_sha256"}
+                      for case in cases]
+    value = {"revision": CANONICAL_LAYOUT_FINGERPRINT_REVISION,
+             "pages": _layout_pages(packet, canonical=True),
+             "fields": fields, "cases": semantic_cases}
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 

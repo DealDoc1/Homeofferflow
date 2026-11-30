@@ -9,16 +9,61 @@ from pypdf import PdfReader, PdfWriter
 from lib import trec_39_11
 from lib.purchase_signing_qa import QA_OPERATOR_EMAILS, QA_RECIPIENTS
 
-QA_REVISION = "trec-39-11-placement-2026-10-14-static-source-v2"
+QA_REVISION = "trec-39-11-placement-2026-11-29-expired-replacement-v3"
+PREVIOUS_QA_REVISION = "trec-39-11-placement-2026-10-14-static-source-v2"
+PREVIOUS_RUN_ID = "8d192fb8-76fd-4236-9040-d3f21f1bbf24"
+PREVIOUS_SCENARIO_ID = "2d305081-626a-492e-a92c-29b38d184956"
+PREVIOUS_DOCUMENT_ID = "521119a1-e2d8-41eb-86c9-c200d0096622"
+PREVIOUS_DOCUMENT_PREFIX = "QA ONLY - TREC-39-11 placement - "
+PREVIOUS_PACKET_SHA256 = "82af16e4f7542474c723eab9aa7dbb795bd76a38fdb8603b7a1bf80b6f4078f3"
 QA_SCENARIO = "trec3911-provider-placement"
 REVIEWED_SOURCE_COMMIT = "ee90d4d627b6ffd85bff673a4c52ab2a501ee6c8"
 SOURCE_SHA256 = "d12909bcbd014080948eb6f9771231ba1b1d98c64eaf07e87ab0faa1118b8d36"
 RENDER_REVISION = "trec-39-11-2026-10-11-static-source-v2"
 FIELDS_SHA256 = "8b7e2fc87889ab1816e534be095edb0897d3ffc130d762025e70781f525ca6ee"
-DOCUMENT_PREFIX = "QA ONLY - TREC-39-11 placement - "
+DOCUMENT_PREFIX = "QA ONLY - TREC-39-11 replacement - "
 QA_TITLE = "Amendment provider placement"
 QA_DESCRIPTION = "All four Buyer/Seller counts, both option choices and Unicode continuations; completed PDF visual review required."
 TEST_LABEL = "amendment signing"
+
+
+def expired_predecessor_matches(run, document):
+    """Require the recorded expired fictional matrix before a new reservation."""
+    if not isinstance(run, dict) or not isinstance(document, dict):
+        return False
+    try:
+        receipt = json.loads(run.get("notes") or "{}")
+    except (TypeError, ValueError):
+        return False
+    metadata = document.get("metadata")
+    recipients = document.get("recipients")
+    return (
+        run.get("id") == PREVIOUS_RUN_ID
+        and run.get("scenario_id") == PREVIOUS_SCENARIO_ID
+        and run.get("release_name") == PREVIOUS_QA_REVISION
+        and run.get("environment") == "production"
+        and run.get("status") == "running"
+        and isinstance(receipt, dict)
+        and receipt.get("qa_revision") == PREVIOUS_QA_REVISION
+        and receipt.get("document_id") == PREVIOUS_DOCUMENT_ID
+        and receipt.get("phase") == "created" and receipt.get("test_mode") is True
+        and receipt.get("reviewed_source_commit") == REVIEWED_SOURCE_COMMIT
+        and receipt.get("packet_sha256") == PREVIOUS_PACKET_SHA256
+        and receipt.get("fields_sha256") == FIELDS_SHA256
+        and receipt.get("visual_review") in (None, "pending")
+        and document.get("id") == PREVIOUS_DOCUMENT_ID
+        and document.get("test_mode") is True
+        and str(document.get("status") or "").strip().lower() == "expired"
+        and document.get("name") == PREVIOUS_DOCUMENT_PREFIX + REVIEWED_SOURCE_COMMIT[:12]
+        and document.get("apply_signing_order") is False
+        and isinstance(metadata, dict)
+        and metadata.get("qa_revision") == PREVIOUS_QA_REVISION
+        and metadata.get("release_sha") == REVIEWED_SOURCE_COMMIT
+        and isinstance(recipients, list) and len(recipients) == 2
+        and all(isinstance(recipient, dict) for recipient in recipients)
+        and {str(recipient.get("email") or "").lower() for recipient in recipients}
+        == {recipient["email"] for recipient in QA_RECIPIENTS}
+    )
 
 
 def cases():
@@ -97,10 +142,11 @@ def build_payload(packet, fields, release_sha):
         "test_mode": True, "draft": False, "apply_signing_order": False,
         "with_signature_page": False, "reminders": False,
         "name": DOCUMENT_PREFIX + release_sha[:12],
-        "subject": "TEST ONLY: HomeOfferFlow amendment signing placement",
-        "message": "One nonbinding fictional TREC-39-11 test covers all Buyer/Seller counts and long answers. This is not a client agreement. Both test recipients may sign independently.",
+        "subject": "TEST ONLY: replacement amendment signing placement",
+        "message": "This nonbinding fictional TREC-39-11 test replaces an expired QA invitation and covers all Buyer/Seller counts and long answers. It is not a client agreement. Both test recipients may sign independently.",
         "recipients": [dict(r) for r in QA_RECIPIENTS],
         "files": [{"name": "QA_ONLY_TREC3911_matrix.pdf", "file_base64": base64.b64encode(packet).decode("ascii")}],
         "fields": fields, "metadata": {"qa_kind": "trec3911-placement", "release_sha": release_sha,
-                                       "qa_revision": QA_REVISION},
+                                       "qa_revision": QA_REVISION,
+                                       "replaces_document_id": PREVIOUS_DOCUMENT_ID},
     }
