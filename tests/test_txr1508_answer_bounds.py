@@ -119,9 +119,19 @@ class Txr1508AnswerBoundsTests(unittest.TestCase):
         for count in (0, -1, True, 1.5):
             with self.assertRaises(ValueError):
                 build_signwell_fields_txr1508(sample_data(), page_count=count)
+        for revision in ('txr-1508-2026-09-09-acknowledgement-calibrated-v1',
+                         'txr-1508-2026-09-18-answer-continuation-candidate-v2'):
+            with self.assertRaisesRegex(ValueError, 'prepared again'):
+                MODULE._current_txr_signing_map_revision('TXR-1508', {
+                    'signing_map_revision': revision})
+
+    def test_preceding_map_cannot_reach_source_download_or_provider_send(self):
+        fixture = RenderSendFixture(self, code='TXR-1508', role='broker', count=1, long=False)
+        fixture.row['agreement_data']['signing_map_revision'] = 'txr-1508-2026-09-18-answer-continuation-candidate-v2'
         with self.assertRaisesRegex(ValueError, 'prepared again'):
-            MODULE._current_txr_signing_map_revision('TXR-1508', {
-                'signing_map_revision': 'txr-1508-2026-09-09-acknowledgement-calibrated-v1'})
+            fixture.run()
+        self.assertEqual(fixture.downloads, 0)
+        self.assertEqual(fixture.sends, 0)
 
 
 if __name__ == '__main__':
