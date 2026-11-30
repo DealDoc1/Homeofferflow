@@ -24,10 +24,12 @@ class Txr1508CompletedProviderClearanceTests(unittest.TestCase):
         self.assertEqual([{k:v for k,v in f.items() if k != 'recipient_id'} for f in associate],
                          [{k:v for k,v in f.items() if k != 'recipient_id'} for f in broker])
 
-    def test_candidate_changes_only_the_six_main_page_vertical_positions(self):
-        data = {'signer_plan':'broker_and_clients'}
-        released = build_signwell_fields_txr1508(data, client_count=2, page_count=2)[0]
-        candidate = build_signwell_fields_txr1508_clearance_candidate(data, client_count=2, page_count=2)[0]
-        for old, new in zip(released, candidate):
-            self.assertEqual({k:v for k,v in old.items() if k!='y'}, {k:v for k,v in new.items() if k!='y'})
-            self.assertEqual(new['y'], old['y']-10 if old['page']==1 else old['y'])
+    def test_customer_map_matches_the_completed_candidate_for_every_supported_shape(self):
+        for role in ('broker', 'associate'):
+            for count in (1, 2):
+                for pages in (1, 2, 3):
+                    data = {'signer_plan': role + '_and_clients'}
+                    with self.subTest(role=role, count=count, pages=pages):
+                        self.assertEqual(
+                            build_signwell_fields_txr1508(data, client_count=count, page_count=pages),
+                            build_signwell_fields_txr1508_clearance_candidate(data, client_count=count, page_count=pages))

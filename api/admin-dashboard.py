@@ -202,7 +202,7 @@ TXR_SIGNING_MAP_REVISIONS = {
     # signature/date captions.  Drafts prepared with v1 must be rebuilt so a
     # sender cannot inadvertently reuse the older field geometry.
     TXR_1507_FORM_CODE: "txr-1507-2026-09-18-answer-continuation-candidate-v3",
-    TXR_1508_FORM_CODE: "txr-1508-2026-09-18-answer-continuation-candidate-v2",
+    TXR_1508_FORM_CODE: "txr-1508-2026-11-30-provider-reviewed-clearance-v3",
     TXR_1953_FORM_CODE: "txr-1953-2026-09-18-continuation-candidate-v3",
     TXR_1954_FORM_CODE: "txr-1954-2026-09-18-continuation-candidate-v3",
     TREC_62_0_FORM_CODE: "trec-62-0-2026-09-22-seller-execution-v1",
