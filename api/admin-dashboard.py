@@ -1767,7 +1767,7 @@ async def _agent_iabs_profile_pdf(user, *, expected_id, expected_updated_at):
     return response.content, row
 
 
-async def _buyer_package_signing_qa(user, *, send=False, draft_only=False, empty_groups=False):
+async def _buyer_package_signing_qa(user, *, send=False, draft_only=False, empty_groups=False, recover=False):
     """One fixed buyer/notice/IABS specimen through the protected QA journal."""
     from types import SimpleNamespace
     from lib import buyer_representation_signing_qa as qa
@@ -1830,6 +1830,22 @@ async def _buyer_package_signing_qa(user, *, send=False, draft_only=False, empty
         spec.DOCUMENT_PREFIX = qa.DEFAULT_MESSAGE_DOCUMENT_PREFIX
         spec.DRAFT_ONLY = True
         spec.build_payload = qa.build_default_message_draft_payload
+    if recover:
+        from lib import buyer_qa_send_recovery as recovery
+        if not user or user.get('email') not in qa.QA_OPERATOR_EMAILS or not await _is_platform_admin(user):
+            raise PermissionError('This signing test is available only to the approved owner account.')
+        if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
+            raise ValueError('The signing connection is unavailable. Nothing was sent.')
+        rows = await _get('hof_qa_runs?id=eq.' + recovery.RUN_ID + '&select=id,release_name,notes&limit=1')
+        if len(rows or []) != 1:
+            raise ValueError('The retained buyer QA run is unavailable. Nothing was sent.')
+        async def checkpoint(old_notes, new_notes):
+            await _patch('hof_qa_runs', 'id=eq.' + recovery.RUN_ID
+                + '&notes=eq.' + urllib.parse.quote(old_notes, safe=''),
+                {'notes': new_notes}, expected_id=recovery.RUN_ID)
+        async with httpx.AsyncClient(timeout=20) as client:
+            return await recovery.recover(rows[0], build=build, client=client,
+                api_key=SIGNWELL_API_KEY, checkpoint=checkpoint, send=send)
     return await _purchase_signing_qa(user, send=send, _spec=spec)
 
 
@@ -10497,6 +10513,13 @@ class handler(BaseHTTPRequestHandler):
                 if set(data) != {"action"}:
                     raise ValueError("The signing test does not accept custom recipients or document settings.")
                 result = asyncio.run(_lease_listing_signing_qa(user, send=data["action"] == "send_lease_listing_signing_test"))
+                _json(self, 200, {"ok": True, "signingTest": result})
+                return
+            if data.get("action") in {"recover_retained_buyer_signing_test", "check_retained_buyer_signing_test"}:
+                if set(data) != {"action"}:
+                    raise ValueError("The retained test does not accept custom documents or settings.")
+                result = asyncio.run(_buyer_package_signing_qa(user, recover=True,
+                    send=data["action"] == "recover_retained_buyer_signing_test"))
                 _json(self, 200, {"ok": True, "signingTest": result})
                 return
             if data.get("action") in {"send_buyer_package_signing_test", "check_buyer_package_signing_test"}:
