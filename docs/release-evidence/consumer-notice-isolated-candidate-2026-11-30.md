@@ -1,42 +1,43 @@
-# Consumer-notice protected QA isolated candidate
+# Isolated consumer-notice QA-enablement candidate
 
-Outcome: expose only the missing fictional TXR-1506 broker/Unicode matrix
-through the existing reserved operator workflow. Scope: shared pure recipe,
-protected fixed action pair, collapsed Admin control, focused tests and the
-PWA cache update needed to deliver that control. Customer renderers/maps,
-documents, API contracts, source catalog, schema and dependencies are unchanged.
+Outcome: enable one reserved fictional test of only the missing TXR-1506
+broker/Unicode cases, reusing the covered ordinary associate result. This is
+operator QA enablement, not completed-provider approval or a customer-map change.
 
-Verified production base is `f24a0f6a3a612c153a425d187a4f02d5302bc850`,
-tree `52bc7486c81e1027a6e5186589ebf8955b3cc8fb`. The local base
-`314591066a71494599e24be1d516670f87b5caef` has that same tree. No fetch,
-reset or pruning was used. The first temporary candidate disappeared before the
-full regression command could start; its worktree metadata was preserved.
-Committed source `4abc00cb` and original preparation `b024807e` reconstructed
-the bounded changes into this persistent checkout:
-`/Users/andrewchristian/.codex/visualizations/2026/10/22/01a163f4-ae3a-70f0-8267-b68fa25ab51b/consumer-notice-qa-release-2026-11-30`.
+Base: current production `f24a0f6a3a612c153a425d187a4f02d5302bc850`, tree
+`52bc7486c81e1027a6e5186589ebf8955b3cc8fb`, freshly checked against GitHub.
+The local equivalent tree is checkpoint
+`314591066a71494599e24be1d516670f87b5caef`. No fetch was used. Only original
+offline preparation and protected checkpoint `4abc00cb` were ported into
+`/private/tmp/hof-consumer-notice-qa-release-2026-11-30`.
 
-The production runtime harness has a BuyerEmptyGroups scope absent from the
-historical root harness. It is retained; only the ConsumerNotice case and its
-Check-first states were added. The public interview, customer controls and
-other existing QA scopes are preserved. PWA shell changes from v245 to v246,
-rather than copying the historical root's unrelated version.
+The historical root control-test patch correctly refused to apply over
+production's newer BuyerEmptyGroups checks. Its bounded consumer-control
+additions were ported manually while preserving those production tests. All
+85 focused checks pass, including actual private source, reserve-once handlers,
+old/new control independence and PWA update/registration behavior. Log:
+`/private/tmp/hof-consumer-isolated-focused-2026-11-30.log`.
 
-Fresh isolated focused verification: 85 tests pass, zero skips, including
-actual-source recipe, original review API, operator access, source checks,
-reservation/race/no-resend, existing purchase/amendment/showing coordinators,
-production control runtime, PWA update runtime and registration. Log is stored
-persistently outside Git:
-`/Users/andrewchristian/.codex/visualizations/2026/10/22/01a163f4-ae3a-70f0-8267-b68fa25ab51b/consumer-notice-release-evidence-2026-11-30/focused.log`.
-Whitespace passes. Full regression remains pending for this committed candidate.
+Actual isolated preparation exactly matches reviewed PDF SHA-256
+`645393f6fffe82913356b9db81ff6dc5f53d707f61736d1f0943c526a6dca791` and
+47-field QA hash
+`221e88645aedec5d67ce3d0cd5e544c38761bb740fcf0417157c4043ad281a4d`.
+Existing original-role visual and layout review is preserved. No customer PDF
+renderer or customer signer map changed. The new collapsed Admin control starts
+Send disabled, requires a not_started Check and uses the existing scoped status
+and ambiguous-response recovery. UX source/states are reviewed by runtime tests;
+live control verification remains post-release work.
 
-Actual-source packet and both reviewed layout/field pins are unchanged from
-`consumer-notice-protected-preparation-2026-11-30.md`; its unsigned 20-page PDF
-is byte-identical to the prior reviewed artifact. The fixed QA role remapping
-uses only the two approved inboxes. No provider call, new invitation, database
-write, preview deployment, purchase or charge occurred during isolation.
+The isolated service-worker cache advances from production v245 to v246 so
+installed clients can receive the new Admin control. No historical root shell
+version, unrelated customer UI, schema, dependency, environment file or native
+source is included. Automatic Git deployments remain disabled.
 
-Before one intentional prebuilt release: full regression, exact-head CI,
-release preflight and fresh Vercel cost/capacity. Keep automatic Git deployments
-off. Before any test invitation, confirm included test allowance and use only
-the fixed reserved UI control. Completed-provider signing and final-PDF review
-remain separate; this candidate does not close the TXR-1506 roadmap row.
+Full regression passes: 3,352 tests ran in 139.119 seconds, with 3,324
+passing and 28 environment-dependent skips. Log:
+`/private/tmp/hof-consumer-isolated-full-2026-11-30.log`. Whitespace and
+exact-source preparation pass. No application code changed after that result. Exact-head CI, fresh capacity/credit checks
+and the one intentional prebuilt release remain required. Before any provider
+invitation, confirm the current included test allowance and absence of an
+existing attempt, then use only the fixed protected control. No new charge,
+provider call, invitation, database write or deployment occurred in this slice.

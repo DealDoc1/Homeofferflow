@@ -5652,6 +5652,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
       'lease-listing': ['LeaseListing', 'send_lease_listing_signing_test', 'check_lease_listing_signing_test'],
       'buyer-package': ['BuyerPackage', 'send_buyer_package_signing_test', 'check_buyer_package_signing_test'],
       'buyer-default-message': ['BuyerDefaultMessage', 'create_buyer_package_default_message_draft', 'check_buyer_package_default_message_draft'],
+      'buyer-recovery': ['BuyerRecovery', 'recover_retained_buyer_signing_test', 'check_retained_buyer_signing_test'],
       'buyer-empty-groups': ['BuyerEmptyGroups', 'send_buyer_package_empty_groups_signing_test', 'check_buyer_package_empty_groups_signing_test']
     };
     if (!Object.prototype.hasOwnProperty.call(controls, scope)) return;
@@ -5668,7 +5669,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
     if (sendButton) sendButton.disabled = true;
     status.textContent = draftOnly
       ? (send ? 'Preparing one private SignWell draft…' : 'Checking the recorded draft…')
-      : (send ? 'Preparing one nonbinding test for the two approved inboxes…' : 'Checking the recorded test without sending another…');
+      : (send ? (scope === 'buyer-recovery' ? 'Verifying and sending the existing nonbinding draft once…' : 'Preparing one nonbinding test for the two approved inboxes…') : 'Checking the recorded test without sending another…');
     try {
       const response = await fetch('/api/admin-dashboard', {
         method: 'POST',
@@ -5679,7 +5680,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
       if (!response.ok) throw new Error(result.error || 'The test could not be checked. Use Check test status before trying anything else.');
       const test = result.signingTest || {};
       status.textContent = test.message || 'The test status is unavailable. Nothing else was sent.';
-      if (sendButton) sendButton.disabled = test.phase !== 'not_started';
+      if (sendButton) sendButton.disabled = test.phase !== (scope === 'buyer-recovery' ? 'ready' : 'not_started');
     } catch (error) {
       status.textContent = draftOnly
         ? 'The draft result could not be confirmed. Use Check draft before doing anything else.'
@@ -6222,6 +6223,12 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
             <button id="adminLeaseListingSigningTestSend" type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(true, this, 'lease-listing')" disabled>Send one lease listing test</button>
             <button type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(false, this, 'lease-listing')">Check lease listing test</button>
             <div id="adminLeaseListingSigningTestStatus" class="admin-empty" role="status" aria-live="polite">Check first. Only the recorded attempt will be used.</div>
+          </details><details style="margin-top:1rem;">
+            <summary>Retained buyer test recovery</summary>
+            <p class="admin-muted">SignWell support confirmed the existing fictional buyer draft can be sent without changing its fields. Check it first, then send that same draft once to the two approved test inboxes. No replacement packet is created.</p>
+            <button id="adminBuyerRecoverySigningTestSend" type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(true, this, 'buyer-recovery')" disabled>Send existing buyer test once</button>
+            <button type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(false, this, 'buyer-recovery')">Check retained buyer test</button>
+            <div id="adminBuyerRecoverySigningTestStatus" class="admin-empty" role="status" aria-live="polite">Check first. A recovery attempt cannot be repeated.</div>
           </details><details style="margin-top:1rem;">
             <summary>Buyer representation package test</summary>
             <p class="admin-muted">One fictional buyer agreement, consumer notice and your saved IABS. The two approved test inboxes sign independently. Your IABS is informational. No client document is changed.</p>
