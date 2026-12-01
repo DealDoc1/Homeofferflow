@@ -5677,7 +5677,32 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
         body: JSON.stringify({ action: send ? sendAction : checkAction })
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'The test could not be checked. Use Check test status before trying anything else.');
+      if (!response.ok) {
+        // Only show reviewed operator guidance; never echo provider responses.
+        const safeErrors = new Set([
+          'The retained buyer QA run identity changed. Nothing was sent.',
+          'The retained buyer QA receipt is unavailable. Nothing was sent.',
+          'The retained buyer QA receipt changed. Nothing was sent.',
+          'The retained buyer QA run is unavailable. Nothing was sent.',
+          'The signing connection is unavailable. Nothing was sent.',
+          'The reviewed buyer QA source is unavailable. Nothing was sent.',
+          'The buyer QA source identity could not be confirmed.',
+          'The buyer QA source differs from the reviewed private revision.',
+          'The private buyer QA source could not be loaded. Nothing was sent.',
+          'The downloaded buyer QA source differs from the reviewed PDF.',
+          'The buyer QA source differs from its reviewed PDF.',
+          'The buyer specimen differs from its reviewed layout.',
+          'The retained buyer QA fields changed. Nothing was sent.',
+          'The existing buyer draft could not be verified. Nothing new was created.',
+          'The retained test is not an exact verified draft. Nothing was sent.',
+          'This signing test is available only to the approved owner account.'
+        ]);
+        if (safeErrors.has(result.error)) {
+          status.textContent = result.error + ' Send remains disabled.';
+          return;
+        }
+        throw new Error('The test could not be checked.');
+      }
       const test = result.signingTest || {};
       status.textContent = test.message || 'The test status is unavailable. Nothing else was sent.';
       if (sendButton) sendButton.disabled = test.phase !== (scope === 'buyer-recovery' ? 'ready' : 'not_started');
