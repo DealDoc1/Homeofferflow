@@ -8,9 +8,9 @@ const end = html.indexOf('  async function loadAdminDashboard(', start);
 assert.ok(start >= 0 && end > start);
 
 function harness(phase, message = 'Scoped result') {
-  const nodes = Object.fromEntries(['Purchase', 'Showing', 'Amendment', 'ConsumerNotice', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups'].flatMap(scope => [
+  const nodes = Object.fromEntries(['Purchase', 'Showing', 'Amendment', 'ConsumerNotice', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups', 'BuyerRecovery'].flatMap(scope => [
     ['admin' + scope + 'SigningTestStatus', { textContent: '' }],
-    ['admin' + scope + 'SigningTestSend', { textContent: 'Send', disabled: scope === 'ConsumerNotice' }],
+    ['admin' + scope + 'SigningTestSend', { textContent: 'Send', disabled: ['ConsumerNotice','BuyerRecovery'].includes(scope) }],
   ]));
   const requests = [];
   const ctx = vm.createContext({ hofAuth: { session: { access_token: 'FAKE' } },
@@ -92,4 +92,28 @@ test('consumer-notice send starts disabled and requires a not-started check', as
     await recorded.ctx.runPurchaseSigningTest(false, {textContent: 'Check'}, 'consumer-notice');
     assert.equal(recorded.nodes.adminConsumerNoticeSigningTestSend.disabled, true);
   }
+});
+
+test('retained buyer recovery requires ready and uses only fixed same-draft actions', async () => {
+  assert.match(html, /id="adminBuyerRecoverySigningTestSend"[^>]*disabled/);
+  for (const phase of ['not_started', 'unconfirmed', 'reserved', 'sent', 'ready']) {
+    const h = harness(phase);
+    await h.ctx.runPurchaseSigningTest(false, {textContent:'Check'}, 'buyer-recovery');
+    assert.deepEqual(JSON.parse(h.requests[0].input.body), {action:'check_retained_buyer_signing_test'});
+    assert.equal(h.nodes.adminBuyerRecoverySigningTestSend.disabled, phase !== 'ready');
+    assert.equal(h.nodes.adminBuyerPackageSigningTestStatus.textContent, '');
+  }
+  const h = harness('sent');
+  await h.ctx.runPurchaseSigningTest(true, h.nodes.adminBuyerRecoverySigningTestSend, 'buyer-recovery');
+  assert.deepEqual(JSON.parse(h.requests[0].input.body), {action:'recover_retained_buyer_signing_test'});
+  assert.equal(h.nodes.adminBuyerRecoverySigningTestSend.disabled, true);
+});
+
+test('ambiguous recovery keeps Send disabled and allows read-only checking', async () => {
+  const h = harness('ready');
+  h.ctx.fetch = async () => {throw new Error('Timeout');};
+  const check = {textContent:'Check',disabled:false};
+  await h.ctx.runPurchaseSigningTest(false, check, 'buyer-recovery');
+  assert.equal(h.nodes.adminBuyerRecoverySigningTestSend.disabled, true);
+  assert.equal(check.disabled, false);
 });
