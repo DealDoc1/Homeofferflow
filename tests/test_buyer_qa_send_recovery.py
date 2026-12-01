@@ -121,6 +121,33 @@ class ActualRetainedBuyerRecoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['phase'], 'ready')
         self.checkpoint.assert_not_awaited(); self.client.post.assert_not_awaited()
 
+    async def test_read_only_mismatch_reports_fixed_checks_without_relaxing_draft_guard(self):
+        self.client.get.return_value = response(200, {**self.document, 'status': 'created'})
+        result = await self.call(False)
+        self.assertEqual(result['phase'], 'unconfirmed')
+        self.assertEqual(result['verification']['draft_status'], False)
+        self.assertTrue(all(v for k, v in result['verification'].items() if k != 'draft_status'))
+        self.assertIn('draft status', result['message'])
+        self.assertIn('Send remains disabled', result['message'])
+        self.checkpoint.assert_not_awaited(); self.client.post.assert_not_awaited()
+        with self.assertRaises(ValueError):
+            await self.call(True)
+        self.checkpoint.assert_not_awaited(); self.client.post.assert_not_awaited()
+
+    async def test_diagnostics_never_echo_provider_values_or_treat_failures_as_ready(self):
+        variants = [None, {}, {**self.document, 'name': 'PRIVATE_LINK PRIVATE_KEY'},
+            {**self.document, 'metadata': {'private': 'PRIVATE_KEY'}},
+            {**self.document, 'status': 'PRIVATE_KEY'},
+            {**self.document, 'fields': []}, {**self.document, 'recipients': []}]
+        for document in variants:
+            with self.subTest(document_type=type(document).__name__):
+                self.client.get.return_value = response(200, document)
+                result = await self.call(False)
+                self.assertEqual(result['phase'], 'unconfirmed')
+                self.assertTrue(all(type(v) is bool for v in result['verification'].values()))
+                self.assertNotIn('PRIVATE', json.dumps(result))
+        self.checkpoint.assert_not_awaited(); self.client.post.assert_not_awaited()
+
     async def test_same_draft_send_preserves_receipt_and_explicit_nonbillable_parallel_transport(self):
         original = json.loads(self.run['notes'])
         result = await self.call()
