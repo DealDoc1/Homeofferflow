@@ -57,15 +57,27 @@ def recovery_payload(packet, fields):
     return payload
 
 
+def draft_checks(document, payload):
+    """Fixed boolean diagnostics; no provider values, links or identities escape."""
+    document = document if isinstance(document, dict) else {}
+    return {
+        'document_identity': document.get('id') == DOCUMENT_ID,
+        'draft_status': document.get('status') == 'draft',
+        'test_mode': document.get('test_mode') is True,
+        'document_name': document.get('name') == NAME,
+        'parallel_invitations': document.get('apply_signing_order') is False,
+        'metadata': isinstance(document.get('metadata'), dict) and all(
+            document['metadata'].get(k) == v for k, v in payload['metadata'].items()),
+        'geometry_and_recipients': document_matches_signing_request(
+            document, payload['fields'], payload['recipients']),
+        'required_fields': required_flags_match(document, payload['fields']),
+        'completion_controls': controls_match(
+            document, payload['fields'], [], payload.get('conditional_rules', [])),
+    }
+
+
 def verified_draft(document, payload):
-    return (isinstance(document, dict) and document.get('id') == DOCUMENT_ID
-        and document.get('status') == 'draft' and document.get('test_mode') is True
-        and document.get('name') == NAME and document.get('apply_signing_order') is False
-        and isinstance(document.get('metadata'), dict)
-        and all(document['metadata'].get(k) == v for k, v in payload['metadata'].items())
-        and document_matches_signing_request(document, payload['fields'], payload['recipients'])
-        and required_flags_match(document, payload['fields'])
-        and controls_match(document, payload['fields'], [], payload.get('conditional_rules', [])))
+    return all(draft_checks(document, payload).values())
 
 
 async def recover(run, *, build, client, api_key, checkpoint, send=False):
@@ -87,7 +99,19 @@ async def recover(run, *, build, client, api_key, checkpoint, send=False):
             return reply.json() if reply.status_code == 200 else None
         except Exception:
             raise ValueError('The existing buyer draft could not be verified. Nothing new was created.') from None
-    if not verified_draft(await read(), payload):
+    document = await read()
+    checks = draft_checks(document, payload)
+    if not all(checks.values()):
+        if not send:
+            labels = {'document_identity': 'document identity', 'draft_status': 'draft status',
+                'test_mode': 'test mode', 'document_name': 'document name',
+                'parallel_invitations': 'parallel invitations', 'metadata': 'reviewed metadata',
+                'geometry_and_recipients': 'fields and recipients',
+                'required_fields': 'required fields', 'completion_controls': 'completion controls'}
+            failed = ', '.join(labels[key] for key, passed in checks.items() if not passed)
+            return {'phase': 'unconfirmed', 'document_id': DOCUMENT_ID, 'verification': checks,
+                'message': 'The retained buyer test failed verification: ' + failed
+                    + '. Send remains disabled. Nothing was sent.'}
         raise ValueError('The retained test is not an exact verified draft. Nothing was sent.')
     if not send:
         return {'phase': 'ready', 'document_id': DOCUMENT_ID, 'test_mode': True,

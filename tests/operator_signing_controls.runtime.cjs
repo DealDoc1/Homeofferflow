@@ -117,3 +117,36 @@ test('ambiguous recovery keeps Send disabled and allows read-only checking', asy
   assert.equal(h.nodes.adminBuyerRecoverySigningTestSend.disabled, true);
   assert.equal(check.disabled, false);
 });
+
+test('recognized buyer verification failures explain the stop without enabling Send', async () => {
+  for (const message of [
+    'The retained test is not an exact verified draft. Nothing was sent.',
+    'The buyer specimen differs from its reviewed layout.',
+    'The reviewed buyer QA source is unavailable. Nothing was sent.',
+    'The retained buyer QA receipt changed. Nothing was sent.'
+  ]) {
+    const h = harness('ready');
+    h.ctx.fetch = async () => ({ok: false, json: async () => ({error: message})});
+    const check = {textContent: 'Check', disabled: false};
+    await h.ctx.runPurchaseSigningTest(false, check, 'buyer-package');
+    assert.equal(h.nodes.adminBuyerPackageSigningTestStatus.textContent, message + ' Send remains disabled.');
+    assert.equal(h.nodes.adminBuyerPackageSigningTestSend.disabled, true);
+    assert.equal(check.disabled, false);
+    assert.equal(check.textContent, 'Check');
+  }
+});
+
+test('unexpected server content and malformed responses remain hidden', async () => {
+  for (const response of [
+    {ok: false, json: async () => ({error: '<img src=x onerror=secret> raw provider secret'})},
+    {ok: false, json: async () => {throw new Error('not JSON');}},
+    {ok: false, json: async () => null}
+  ]) {
+    const h = harness('ready');
+    h.ctx.fetch = async () => response;
+    await h.ctx.runPurchaseSigningTest(false, {textContent: 'Check'}, 'buyer-package');
+    assert.match(h.nodes.adminBuyerPackageSigningTestStatus.textContent, /could not be confirmed/);
+    assert.doesNotMatch(h.nodes.adminBuyerPackageSigningTestStatus.textContent, /secret|img/);
+    assert.equal(h.nodes.adminBuyerPackageSigningTestSend.disabled, true);
+  }
+});
