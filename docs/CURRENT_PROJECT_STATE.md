@@ -1,3 +1,18 @@
+# Custom package production-base candidate — December 4, 2026
+
+This checkout is `custom-package-drafts-2026-12-04`, branch
+`codex/custom-package-drafts-dec4`, production-equivalent base c0fa70d0959b
+(tree 84b6da98, released main a8e28221). The previous lease-release context
+below is historical and does not identify this checkout.
+
+Draft foundation 4fde4cf9 and the subsequent catalog/prepared-form matching
+checkpoint are locally implemented. 76 focused tests pass. Combined sending
+is unavailable until preview/dispatch and dashboard integration are assembled;
+no customer launch, database activation or deployment is claimed. See
+`docs/release-evidence/custom-package-draft-foundation-2026-12-04.md` and
+`docs/release-evidence/custom-package-preparation-api-2026-12-04.md`.
+The authoritative broad roadmap remains in the historical roadmap workspace.
+
 # HomeOfferFlow current lease release state
 
 November 28, 2026. This checkout is the isolated release candidate, not the

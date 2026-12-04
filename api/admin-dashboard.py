@@ -14,6 +14,7 @@ from io import BytesIO
 from http.server import BaseHTTPRequestHandler
 import httpx
 from lib import custom_document_package
+from lib import agent_document_package
 from pypdf import PdfReader, PdfWriter
 from lib import agent_contract_timeline
 from lib import agent_subscription
@@ -608,6 +609,93 @@ async def _list_agent_document_package_drafts(user):
             "updatedAt": row["updated_at"],
         })
     return drafts
+
+
+
+async def _list_agent_document_package_prepared_drafts(user):
+    """List a bounded, email-free set of the agent's unsent standalone drafts."""
+    codes = ",".join(sorted(TXR_SIGNING_FORM_CODES))
+    rows = await _get(
+        "hof_standalone_agreements?"
+        f"agent_user_id=eq.{urllib.parse.quote(str(user.get('id') or ''), safe='')}"
+        "&status=in.(draft,failed)&signwell_document_id=is.null"
+        f"&form_code=in.({urllib.parse.quote(codes, safe='-,')})"
+        "&select=id,form_code,client_names,status,updated_at,agreement_data"
+        "&order=updated_at.desc&limit=100"
+    )
+    result = []
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        try:
+            document_codes = agent_document_package.prepared_document_codes(row)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        result.append({
+            "id": row["id"], "formCode": row["form_code"], "documentCodes": document_codes,
+            "clientNames": list(row.get("client_names") or []),
+            "status": row["status"], "updatedAt": row.get("updated_at"),
+        })
+    return result
+
+
+async def _load_agent_document_package_agreements(user, package_id, agreement_ids):
+    """Load owner-scoped package inputs and enforce package compatibility."""
+    try:
+        normalized_package_id = str(uuid.UUID(str(package_id or "")))
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError("Choose a valid custom package draft.")
+    owner = urllib.parse.quote(str(user.get("id") or ""), safe="")
+    packages = await _get(
+        "hof_custom_document_packages?"
+        f"id=eq.{urllib.parse.quote(normalized_package_id, safe='-')}"
+        f"&agent_user_id=eq.{owner}&status=in.(draft,ready_for_review,failed)"
+        "&select=id,transaction_type,document_codes,client_info,status,version,updated_at,signwell_document_id,signwell_status,signwell_delivery_journal,sent_at,signed_at&limit=1"
+    )
+    if not packages:
+        raise PermissionError("That custom package draft is unavailable.")
+    package = packages[0]
+    ids = agent_document_package.normalize_agreement_ids(agreement_ids)
+    id_filter = ",".join(urllib.parse.quote(item, safe="-") for item in ids)
+    rows = await _get(
+        "hof_standalone_agreements?"
+        f"id=in.({id_filter})&agent_user_id=eq.{owner}"
+        "&select=id,agent_user_id,brokerage_id,form_code,form_source_id,source_revision,client_names,agreement_data,status,signwell_document_id"
+        "&limit=8"
+    )
+    ordered = agent_document_package.validate_draft_set(
+        rows, ids, sendable_form_codes=TXR_SIGNING_FORM_CODES,
+    )
+    agent_document_package.validate_package_completeness(
+        package.get("document_codes"),
+        [code for row in ordered for code in agent_document_package.prepared_document_codes(row)],
+    )
+    client_info = package.get("client_info") if isinstance(package.get("client_info"), dict) else {}
+    parties = client_info.get("parties") if isinstance(client_info.get("parties"), list) else []
+    package_names = [" ".join(str(party.get("name") or "").split()) for party in parties if isinstance(party, dict)]
+    if not package_names or any((row.get("client_names") or []) != package_names for row in ordered):
+        raise ValueError("The prepared documents must use the clients saved in this package draft.")
+    return normalized_package_id, package, ordered
+
+
+async def _validate_agent_document_package_agreements(user, package_id, agreement_ids):
+    """Check saved selections and client identity before package composition."""
+    normalized_package_id, _, ordered = await _load_agent_document_package_agreements(
+        user, package_id, agreement_ids
+    )
+    return {
+        "packageId": normalized_package_id,
+        "agreements": [
+            {
+                "id": row["id"], "formCode": row["form_code"],
+                "clientNames": list(row.get("client_names") or []), "status": row["status"],
+            }
+            for row in ordered
+        ],
+        "compatible": True,
+        "combinedSigningAvailable": False,
+        "sent": False,
+    }
 
 
 
@@ -10684,6 +10772,44 @@ class handler(BaseHTTPRequestHandler):
                     _json(self, 400, {"error": "This request does not accept draft or client data."})
                     return
                 drafts = asyncio.run(_list_agent_document_package_drafts(user))
+                _json(self, 200, {"ok": True, "drafts": drafts})
+                return
+            if data.get("action") == "get_agent_document_package_catalog":
+                if set(data) != {"action"}:
+                    _json(self, 400, {"error": "The catalog request does not accept client or document data."})
+                    return
+                catalog = custom_document_package.public_catalog()
+                try:
+                    asyncio.run(_agent_iabs_profile_record(user))
+                    iabs_status = "available"
+                except AgentIabsProfileMissing:
+                    iabs_status = "needs_setup"
+                except Exception:
+                    iabs_status = "unavailable"
+                catalog["profileDocuments"] = {"IABS": {"status": iabs_status}}
+                _json(self, 200, {"ok": True, "catalog": catalog})
+                return
+            if data.get("action") == "validate_agent_document_package_agreements":
+                if set(data) != {"action", "packageId", "agreementIds"}:
+                    _json(self, 400, {"error": "Provide only the package draft and saved agreement IDs."})
+                    return
+                try:
+                    package = asyncio.run(_validate_agent_document_package_agreements(
+                        user, data.get("packageId"), data.get("agreementIds")
+                    ))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "package": package})
+                return
+            if data.get("action") == "list_agent_document_package_prepared_drafts":
+                if set(data) != {"action"}:
+                    _json(self, 400, {"error": "This request does not accept agreement or client data."})
+                    return
+                drafts = asyncio.run(_list_agent_document_package_prepared_drafts(user))
                 _json(self, 200, {"ok": True, "drafts": drafts})
                 return
             if not asyncio.run(_is_platform_admin(user)):
