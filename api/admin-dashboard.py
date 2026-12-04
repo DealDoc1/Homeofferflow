@@ -699,6 +699,200 @@ async def _validate_agent_document_package_agreements(user, package_id, agreemen
 
 
 
+async def _append_representation_package(user, agreement, primary_pdf, brokerage, *, fingerprint_context=None, for_signing=False):
+    """Append only the selected, approved notice and/or the agent's saved IABS."""
+    data = agreement.get("agreement_data") or {}
+    package = data.get("document_package")
+    documents = package.get("documents") if isinstance(package, dict) else None
+    include_iabs = isinstance(package, dict) and package.get("include_agent_iabs") is True
+    if not documents and not include_iabs:
+        return primary_pdf
+    form_code = agreement.get("form_code")
+    if (form_code not in {TXR_1501_FORM_CODE, TXR_1506_FORM_CODE, TXR_1507_FORM_CODE, TXR_1508_FORM_CODE}
+            or not isinstance(documents, list) or len(documents) > 1):
+        raise ValueError("This representation document package is not available.")
+    if form_code == TXR_1506_FORM_CODE and documents:
+        raise ValueError("This standalone package can include only your saved IABS.")
+    if documents and (not isinstance(documents[0], dict) or documents[0].get("form_code") != TXR_1506_FORM_CODE):
+        raise ValueError("This related representation document is not available.")
+    related_pdf = related_fields = None
+    item = documents[0] if documents else None
+    if item:
+        sources = await _get(
+            "hof_brokerage_form_sources?"
+            f"id=eq.{urllib.parse.quote(str(item.get('form_source_id') or ''))}"
+            f"&form_code=eq.{TXR_1506_FORM_CODE}&status=eq.approved&authorization_attested=is.true"
+            "&select=id,source_revision,storage_bucket,storage_path,original_filename&limit=1"
+        )
+        if not sources or sources[0].get("source_revision") != item.get("source_revision"):
+            raise ValueError("The selected TXR-1506 source changed. Reopen the draft and review it again.")
+        source = sources[0]
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(
+                f"{SUPABASE_URL}/storage/v1/object/"
+                f"{urllib.parse.quote(str(source['storage_bucket']), safe='')}/"
+                f"{urllib.parse.quote(str(source['storage_path']), safe='/')}",
+                headers=_headers(),
+            )
+        if response.status_code != 200 or not response.content.startswith(b"%PDF"):
+            raise RuntimeError("The approved TXR-1506 source could not be loaded.")
+        from lib.txr_1506 import render_txr_1506, build_signwell_fields_txr1506
+        clients = agreement.get("client_names") or []
+        notice_data = {key: item[key] for key in (
+            "consumer_role", "additional_notice", "notice_acknowledgment", "signer_plan")}
+        notice_data["client_names"] = clients
+        notice_data["_for_signing"] = bool(for_signing)
+        related_pdf = render_txr_1506(response.content, notice_data, brokerage)
+        from io import BytesIO
+        from pypdf import PdfReader
+        related_fields = build_signwell_fields_txr1506(notice_data, client_count=len(clients),
+            page_count=len(PdfReader(BytesIO(related_pdf)).pages))
+        related_source_sha256 = hashlib.sha256(response.content).hexdigest()
+    else:
+        related_source_sha256 = None
+    information_documents = []
+    if include_iabs:
+        iabs = await _agent_iabs_profile_record(
+            user, expected_id=package.get("iabs_profile_document_id"),
+            expected_updated_at=package.get("iabs_profile_updated_at"))
+        async with httpx.AsyncClient(timeout=20) as client:
+            iabs_response = await client.get(
+                f"{SUPABASE_URL}/storage/v1/object/agent-documents/{urllib.parse.quote(str(user['id']), safe='')}/iabs.pdf",
+                headers=_headers(),
+            )
+        if (iabs_response.status_code != 200 or not iabs_response.content.startswith(b"%PDF")
+                or len(iabs_response.content) != iabs["byte_size"]):
+            raise RuntimeError("Your saved IABS could not be loaded. Open My IABS and try again.")
+        await _agent_iabs_profile_record(
+            user, expected_id=package.get("iabs_profile_document_id"),
+            expected_updated_at=package.get("iabs_profile_updated_at"))
+        information_documents.append(("IABS", iabs_response.content))
+        iabs_sha256 = hashlib.sha256(iabs_response.content).hexdigest()
+    else:
+        iabs_sha256 = None
+    from lib.representation_package import compose_representation_package
+    clients = agreement.get("client_names") or []
+    count = len(clients)
+    signer_ids = [str(index) for index in range(1, count + 1)]
+    signer_ids.append("associate" if data.get("signer_plan") in {
+        "clients_and_associate", "consumers_and_associate", "associate_and_clients"
+    } else "broker")
+    primary_fields = _txr_signwell_fields(form_code,
+        {"client_names": clients, **data}, count,
+        rendered_pdf=primary_pdf)
+    combined = compose_representation_package(primary_pdf, primary_fields, related_pdf,
+        related_fields, recipients=signer_ids, information_documents=information_documents)
+    if fingerprint_context is not None:
+        fingerprint_context["representation_package"] = {
+            **combined.manifest,
+            **({"related_source_sha256": related_source_sha256} if related_source_sha256 else {}),
+            **({"iabs_sha256": iabs_sha256} if iabs_sha256 else {}),
+        }
+    # The send path rebuilds its signer fields from the returned combined PDF.
+    agreement.setdefault("_hof_combined_signwell_fields", combined.fields)
+    return combined.pdf
+
+
+async def _prepare_agent_document_package_signing(user, package_id, agreement_ids):
+    """Revalidate and build a multi-file package payload without provider calls."""
+    normalized_package_id, package, agreements = await _load_agent_document_package_agreements(
+        user, package_id, agreement_ids
+    )
+    client_info = package.get("client_info") or {}
+    parties = client_info.get("parties") or []
+    client_emails = [str(party.get("email") or "").strip() for party in parties]
+    client_names = [str(party.get("name") or "").strip() for party in parties]
+    if (len(client_emails) != len(client_names) or not client_emails
+            or any(not _valid_email(email) for email in client_emails)):
+        raise ValueError("Review the saved client name and email details before preparing this package.")
+
+    documents = []
+    recipient_groups = []
+    for agreement in agreements:
+        form_code = str(agreement.get("form_code") or "")
+        recipients = await _standalone_signing_recipients(user, agreement, client_emails)
+        rendered = await _render_owned_representation_agreement(
+            user, agreement, for_signing=True, fingerprint_context={}, include_package=True
+        )
+        fields = agreement.pop("_hof_combined_signwell_fields", None)
+        if fields is None:
+            fields = _txr_signwell_fields(
+                form_code,
+                {"client_names": agreement.get("client_names") or [], **(agreement.get("agreement_data") or {})},
+                len(agreement.get("client_names") or []),
+                rendered_pdf=rendered,
+            )
+        documents.append({
+            "form_code": form_code,
+            "source_revision": agreement.get("source_revision"),
+            "pdf_bytes": rendered,
+            "fields": fields[0] if isinstance(fields, list) and len(fields) == 1 else None,
+        })
+        recipient_groups.append(recipients)
+
+    selected_codes = set(package.get("document_codes") or [])
+    information_document_codes = []
+    if "IABS" in selected_codes:
+        client_info = package.get("client_info") if isinstance(package.get("client_info"), dict) else {}
+        profile_documents = client_info.get("profileDocuments") if isinstance(client_info.get("profileDocuments"), dict) else {}
+        iabs_snapshot = profile_documents.get("IABS") if isinstance(profile_documents.get("IABS"), dict) else {}
+        if not iabs_snapshot.get("id") or not iabs_snapshot.get("updatedAt"):
+            raise ValueError("The saved IABS selection is incomplete. Edit the package and save it again.")
+        bundled_iabs = [row for row in agreements if "IABS" in agent_document_package.prepared_document_codes(row)]
+        if bundled_iabs:
+            saved = bundled_iabs[0]["agreement_data"]["document_package"]
+            if (saved.get("iabs_profile_document_id") != iabs_snapshot["id"]
+                    or saved.get("iabs_profile_updated_at") != iabs_snapshot["updatedAt"]):
+                raise ValueError("The saved form and package use different IABS versions. Review the IABS selection again.")
+            # Its renderer already loaded/rechecked the owner-scoped PDF. Do not append twice.
+        else:
+            iabs_pdf, _ = await _agent_iabs_profile_pdf(
+                user, expected_id=iabs_snapshot.get("id"), expected_updated_at=iabs_snapshot.get("updatedAt"),
+            )
+            from lib.representation_package import compose_representation_package
+            first_document = documents[0]
+            recipients = [str(item.get("id") or "") for item in recipient_groups[0]]
+            composed = compose_representation_package(
+                first_document["pdf_bytes"], [first_document["fields"]],
+                recipients=recipients, information_documents=[("IABS", iabs_pdf)],
+            )
+            first_document["pdf_bytes"] = composed.pdf
+            first_document["fields"] = composed.fields[0]
+        information_document_codes.append("IABS")
+
+    payload = agent_document_package.build_multifile_envelope(
+        documents, recipient_groups, package_id=normalized_package_id,
+        test_mode=SIGNWELL_TEST_MODE,
+    )
+    payload["metadata"]["information_document_codes"] = information_document_codes
+    payload["metadata"]["document_codes"] = list(dict.fromkeys(
+        [code for row in agreements for code in agent_document_package.prepared_document_codes(row)]
+        + information_document_codes
+    ))
+    return normalized_package_id, package, agreements, payload
+
+
+async def _preview_agent_document_package_signing(user, package_id, agreement_ids):
+    """Render and review current approved-source forms without provider calls."""
+    normalized_package_id, package, agreements, payload = await _prepare_agent_document_package_signing(
+        user, package_id, agreement_ids
+    )
+    return {
+        "packageId": normalized_package_id,
+        "documents": [
+            {"formCode": code, "fileName": item["name"], "fieldCount": len(fields),
+             "documentCodes": agent_document_package.prepared_document_codes(agreement)}
+            for code, item, fields, agreement in zip(payload["metadata"]["form_codes"], payload["files"], payload["fields"], agreements)
+        ],
+        "informationDocuments": payload["metadata"].get("information_document_codes", []),
+        "recipients": payload["recipients"],
+        "combinedSigningAvailable": False,
+        "sent": False,
+        "providerRequestCreated": False,
+    }
+
+
+
 async def _save_agent_contract_timeline(user, data):
     """Save confirmed dates on an owned, active packet using optimistic locking."""
     if not isinstance(data, dict) or set(data) != {
@@ -6352,7 +6546,7 @@ def _listing_packet_confirmation(user, agreement, context):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-async def _render_owned_representation_agreement(user, agreement, *, for_signing=False, fingerprint_context=None, professional_context=None):
+async def _render_owned_representation_agreement(user, agreement, *, for_signing=False, fingerprint_context=None, professional_context=None, include_package=False):
     """Render one server-loaded, owner-scoped draft snapshot.
 
     Only the preview and send handlers call this helper, after their ownership
@@ -6445,16 +6639,36 @@ async def _render_owned_representation_agreement(user, agreement, *, for_signing
         return packet.pdf
     if agreement.get("form_code") == TXR_1507_FORM_CODE:
         from lib.txr_1507 import render_txr_1507
-        return render_txr_1507(response.content, render_data, brokerage, profile)
+        rendered = render_txr_1507(response.content, render_data, brokerage, profile)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1501_FORM_CODE:
         from lib.txr_1501 import render_txr_1501
-        return render_txr_1501(response.content, render_data, brokerage, profile)
+        rendered = render_txr_1501(response.content, render_data, brokerage, profile)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1508_FORM_CODE:
         from lib.txr_1508 import render_txr_1508
-        return render_txr_1508(response.content, render_data, brokerage, profile)
+        rendered = render_txr_1508(response.content, render_data, brokerage, profile)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1506_FORM_CODE:
         from lib.txr_1506 import render_txr_1506
-        return render_txr_1506(response.content, render_data, brokerage)
+        rendered = render_txr_1506(response.content, render_data, brokerage)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1905_FORM_CODE:
         from lib.txr_1905 import render_txr_1905
         return render_txr_1905(response.content, render_data)
@@ -10811,6 +11025,22 @@ class handler(BaseHTTPRequestHandler):
                     return
                 drafts = asyncio.run(_list_agent_document_package_prepared_drafts(user))
                 _json(self, 200, {"ok": True, "drafts": drafts})
+                return
+            if data.get("action") == "preview_agent_document_package_signing":
+                if set(data) != {"action", "packageId", "agreementIds"}:
+                    _json(self, 400, {"error": "Provide only the package draft and saved agreement IDs."})
+                    return
+                try:
+                    preview = asyncio.run(_preview_agent_document_package_signing(
+                        user, data.get("packageId"), data.get("agreementIds")
+                    ))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "preview": preview})
                 return
             if not asyncio.run(_is_platform_admin(user)):
                 _json(self, 403, {"error": "Admin access is not enabled for this account."})

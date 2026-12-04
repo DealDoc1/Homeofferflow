@@ -1,5 +1,19 @@
 # Custom package production-base candidate — December 4, 2026
 
+## PDF composition and preview checkpoint — December 4, 2026
+
+After 96b7380b, the production-base package candidate includes source-bound
+composition and authenticated signer preview. The package path explicitly opts
+into appended notice/IABS rendering; existing renderer defaults are preserved.
+Actual-source testing found and fixed a dropped notice signing-mode flag that
+could print client names in signature areas. All four actual-source cases pass
+page-stream/map comparisons, 112 focused tests pass with zero skips, and ten
+signature/continuation pages are visually reviewed. Private specimens remain
+outside Git. No provider request, hosted mutation or deployment occurred.
+Tracked dispatch/status/download integration and dashboard activation remain;
+this is not another completed launch. See
+`docs/release-evidence/custom-package-composition-preview-2026-12-04.md`.
+
 This checkout is `custom-package-drafts-2026-12-04`, branch
 `codex/custom-package-drafts-dec4`, production-equivalent base c0fa70d0959b
 (tree 84b6da98, released main a8e28221). The previous lease-release context
