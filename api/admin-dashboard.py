@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler
 import httpx
+from lib import custom_document_package
 from pypdf import PdfReader, PdfWriter
 from lib import agent_contract_timeline
 from lib import agent_subscription
@@ -452,6 +453,162 @@ async def _get(path):
         if r.status_code >= 400:
             raise RuntimeError(f"Supabase {path} failed: {r.status_code} {r.text[:300]}")
         return r.json()
+
+
+async def _save_agent_document_package_draft(user, data):
+    """Create or update an owner-scoped package draft with optimistic locking."""
+    package = custom_document_package.validate_draft(
+        data.get("transaction"), data.get("documents"), data.get("clientInfo")
+    )
+    if "IABS" in package["selection"]["documents"]:
+        iabs = await _agent_iabs_profile_record(user)
+        package["clientInfo"]["profileDocuments"] = {
+            "IABS": {"id": iabs["id"], "updatedAt": iabs["updated_at"]}
+        }
+    package_id = str(data.get("packageId") or "").strip()
+    expected_version = data.get("version")
+    client_request_id = data.get("clientRequestId")
+    if package_id and client_request_id is not None:
+        raise ValueError("A package update cannot reuse a create request ID.")
+    if client_request_id is not None:
+        try:
+            client_request_id = str(uuid.UUID(str(client_request_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("Choose a valid package save attempt.")
+    record = {
+        "agent_user_id": user["id"],
+        "transaction_type": package["selection"]["transaction"],
+        "document_codes": package["selection"]["documents"],
+        "client_info": package["clientInfo"],
+        "catalog_version": custom_document_package.CATALOG_VERSION,
+        "status": "draft",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    async with httpx.AsyncClient(timeout=12) as client:
+        if not package_id:
+            if expected_version is not None:
+                raise ValueError("Start a new package draft before saving changes.")
+            record["client_request_id"] = client_request_id
+            response = await client.post(
+                f"{SUPABASE_URL}/rest/v1/hof_custom_document_packages",
+                headers={**_headers(), "Prefer": "return=representation"},
+                json=record,
+            )
+            if response.status_code == 409 and client_request_id:
+                request_path = (
+                    "hof_custom_document_packages?"
+                    f"agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+                    f"&client_request_id=eq.{urllib.parse.quote(client_request_id)}"
+                    "&select=id,transaction_type,document_codes,client_info,version,status,created_at,updated_at,sent_at,signwell_document_id,signwell_status"
+                    "&limit=1"
+                )
+                existing_response = await client.get(
+                    f"{SUPABASE_URL}/rest/v1/{request_path}", headers=_headers()
+                )
+                if existing_response.status_code != 200:
+                    raise RuntimeError("Could not confirm the saved package attempt.")
+                existing_rows = existing_response.json()
+                existing = existing_rows[0] if isinstance(existing_rows, list) and existing_rows else None
+                if not existing:
+                    raise RuntimeError("Could not confirm the saved package attempt.")
+                same_payload = (
+                    existing.get("transaction_type") == record["transaction_type"]
+                    and existing.get("document_codes") == record["document_codes"]
+                    and existing.get("client_info") == record["client_info"]
+                )
+                if not same_payload:
+                    raise PermissionError("This save attempt belongs to a different package. Reload it before continuing.")
+                delivery_tracked = bool(existing.get("signwell_document_id"))
+                return {
+                    "id": existing["id"], "transaction": existing["transaction_type"],
+                    "documents": existing["document_codes"], "clientInfo": existing["client_info"],
+                    "version": existing["version"], "status": existing["status"],
+                    "signwellStatus": existing.get("signwell_status"),
+                    "deliveryTracked": delivery_tracked,
+                    "createdAt": existing["created_at"], "updatedAt": existing["updated_at"],
+                    "saved": True, "sent": bool(existing.get("sent_at")),
+                }
+        else:
+            try:
+                normalized_id = str(uuid.UUID(package_id))
+            except (TypeError, ValueError, AttributeError):
+                raise ValueError("Choose a valid package draft.")
+            if type(expected_version) is not int or expected_version < 1:
+                raise ValueError("Reload this package draft before saving changes.")
+            record["version"] = expected_version + 1
+            response = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/hof_custom_document_packages?"
+                f"id=eq.{urllib.parse.quote(normalized_id)}"
+                f"&agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+                f"&status=eq.draft&signwell_document_id=is.null&version=eq.{expected_version}",
+                headers={**_headers(), "Prefer": "return=representation"},
+                json=record,
+            )
+    if response.status_code not in {200, 201}:
+        raise RuntimeError("Could not save the custom document package draft.")
+    rows = response.json()
+    if not isinstance(rows, list) or not rows:
+        raise PermissionError("That package draft changed or is unavailable. Reload it before saving.")
+    row = rows[0]
+    delivery_tracked = bool(row.get("signwell_document_id"))
+    return {
+        "id": row["id"], "transaction": row["transaction_type"],
+        "documents": row["document_codes"], "clientInfo": row["client_info"],
+        "version": row["version"], "status": row["status"],
+        "signwellStatus": row.get("signwell_status"), "deliveryTracked": delivery_tracked,
+        "createdAt": row["created_at"], "updatedAt": row["updated_at"],
+        "saved": True, "sent": bool(row.get("sent_at")),
+    }
+
+
+async def _get_agent_document_package_draft(user, package_id):
+    try:
+        normalized_id = str(uuid.UUID(str(package_id or "")))
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError("Choose a valid package draft.")
+    rows = await _get(
+        "hof_custom_document_packages?"
+        f"id=eq.{urllib.parse.quote(normalized_id)}"
+        f"&agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+        "&select=id,transaction_type,document_codes,client_info,version,status,signwell_status,created_at,updated_at,sent_at,signwell_document_id"
+        "&limit=1"
+    )
+    if not rows:
+        raise PermissionError("That package draft is unavailable.")
+    row = rows[0]
+    return {
+        "id": row["id"], "transaction": row["transaction_type"],
+        "documents": row["document_codes"], "clientInfo": row["client_info"],
+        "version": row["version"], "status": row["status"],
+        "signwellStatus": row.get("signwell_status"),
+        "createdAt": row["created_at"], "updatedAt": row["updated_at"],
+        "saved": True, "sent": bool(row.get("sent_at")),
+        "deliveryTracked": bool(row.get("signwell_document_id")),
+    }
+
+
+async def _list_agent_document_package_drafts(user):
+    rows = await _get(
+        "hof_custom_document_packages?"
+        f"agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+        "&select=id,transaction_type,document_codes,client_info,version,status,signwell_status,updated_at"
+        "&order=updated_at.desc&limit=25"
+    )
+    drafts = []
+    for row in rows:
+        client_info = row.get("client_info") if isinstance(row.get("client_info"), dict) else {}
+        parties = client_info.get("parties") if isinstance(client_info.get("parties"), list) else []
+        names = [party.get("name", "") for party in parties
+                 if isinstance(party, dict) and isinstance(party.get("name"), str)]
+        drafts.append({
+            "id": row["id"], "transaction": row["transaction_type"],
+            "documents": row["document_codes"], "clientNames": names,
+            "version": row["version"], "status": row["status"],
+            "signwellStatus": row.get("signwell_status"),
+            "updatedAt": row["updated_at"],
+        })
+    return drafts
+
 
 
 async def _save_agent_contract_timeline(user, data):
@@ -10458,6 +10615,76 @@ class handler(BaseHTTPRequestHandler):
             if data.get("action") == "send_txr_agreement_for_signature":
                 result = asyncio.run(_send_txr_agreement_for_signature(user, data))
                 _json(self, 200, {"status": "ok", "signwell": result})
+                return
+            if data.get("action") == "validate_agent_document_package_selection":
+                if set(data) != {"action", "documents", "transaction"}:
+                    _json(self, 400, {"error": "Provide only a transaction type and selected document codes."})
+                    return
+                try:
+                    selection = custom_document_package.validate_selection(
+                        data.get("documents"), data.get("transaction")
+                    )
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "selection": selection})
+                return
+            if data.get("action") == "validate_agent_document_package_draft":
+                if set(data) != {"action", "documents", "transaction", "clientInfo"}:
+                    _json(self, 400, {"error": "Provide a transaction, selected documents, and client contact details only."})
+                    return
+                try:
+                    draft = custom_document_package.validate_draft(
+                        data.get("transaction"), data.get("documents"), data.get("clientInfo")
+                    )
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "draft": draft})
+                return
+            if data.get("action") == "save_agent_document_package_draft":
+                allowed = {"action", "transaction", "documents", "clientInfo"}
+                allowed_payloads = {
+                    frozenset(allowed),
+                    frozenset(allowed | {"packageId", "version"}),
+                    frozenset(allowed | {"clientRequestId"}),
+                }
+                if frozenset(data) not in allowed_payloads:
+                    _json(self, 400, {"error": "Provide the package selection and shared client details only."})
+                    return
+                try:
+                    draft = asyncio.run(_save_agent_document_package_draft(user, data))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                except (httpx.HTTPError, RuntimeError):
+                    _json(self, 503, {"error": "The save could not be confirmed. Reopen your recent packages before trying again."})
+                    return
+                _json(self, 200 if data.get("packageId") else 201, {"ok": True, "draft": draft})
+                return
+            if data.get("action") == "get_agent_document_package_draft":
+                if set(data) != {"action", "packageId"}:
+                    _json(self, 400, {"error": "Provide only the package draft ID."})
+                    return
+                try:
+                    draft = asyncio.run(_get_agent_document_package_draft(user, data.get("packageId")))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 404, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "draft": draft})
+                return
+            if data.get("action") == "list_agent_document_package_drafts":
+                if set(data) != {"action"}:
+                    _json(self, 400, {"error": "This request does not accept draft or client data."})
+                    return
+                drafts = asyncio.run(_list_agent_document_package_drafts(user))
+                _json(self, 200, {"ok": True, "drafts": drafts})
                 return
             if not asyncio.run(_is_platform_admin(user)):
                 _json(self, 403, {"error": "Admin access is not enabled for this account."})
