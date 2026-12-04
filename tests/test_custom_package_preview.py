@@ -217,3 +217,77 @@ class CustomPackagePreviewTests(unittest.TestCase):
                 self.assertIn('status=eq.approved', query)
                 self.assertIn('authorization_attested=is.true', query)
                 network.assert_not_called()
+
+
+    def test_package_send_api_is_authenticated_and_accepts_only_saved_record_ids(self):
+        payload = {
+            "action": "send_agent_document_package",
+            "packageId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "agreementIds": [
+                "11111111-1111-4111-8111-111111111111",
+                "22222222-2222-4222-8222-222222222222",
+            ],
+        }
+        self.assertEqual(self.request(payload)[0], 401)
+        with patch.object(API, "_send_agent_document_package", AsyncMock(return_value={
+            "packageId": payload["packageId"], "status": "sent", "message": "Signature request sent.",
+            "recipientCount": 2, "testMode": True, "recovered": False,
+        })) as send:
+            code, result = self.request(payload, {"id": "agent-id"})
+        self.assertEqual(code, 200)
+        self.assertEqual(result["package"]["status"], "sent")
+        self.assertEqual(send.await_args.args[0], {"id": "agent-id"})
+        self.assertEqual(send.await_args.args[1], payload["packageId"])
+        code, result = self.request({**payload, "recipients": [{"email": "forged@example.test"}]}, {"id": "agent-id"})
+        self.assertEqual(code, 400)
+        self.assertIn("package draft and saved agreement IDs", result["error"])
+
+
+    def test_package_sender_rebuilds_current_plan_and_uses_package_journal(self):
+        package_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        package = {
+            "id": package_id, "transaction_type": "buyer", "status": "draft",
+            "client_info": {"parties": [{"name": "Alex Buyer", "email": "alex@example.test"}]},
+            "version": 3, "updated_at": "2026-10-28T12:00:00Z",
+            "signwell_document_id": None, "signwell_delivery_journal": None,
+        }
+        agreements = [{"source_revision": "revision-1"}]
+        payload = {"metadata": {"form_codes": ["TXR-1507"]}, "recipients": [{"email": "alex@example.test"}]}
+        delivery = {"document_id": "provider-private-id", "document": {"status": "sent"},
+                    "state": "sent", "message": "Signature request sent.", "recovered": False}
+        with patch.object(API, "TXR_SIGNING_ENABLED", True), \
+             patch.object(API, "SIGNWELL_ENABLED", True), \
+             patch.object(API, "SIGNWELL_API_KEY", "fictional"), \
+             patch.object(API, "_prepare_agent_document_package_signing", AsyncMock(return_value=(package_id, package, agreements, payload))) as prepare, \
+             patch.object(API, "_deliver_tracked_signwell_request", AsyncMock(return_value=delivery)) as deliver:
+            result = asyncio.run(API._send_agent_document_package({"id": "agent-id"}, package_id, ["one"]))
+        self.assertEqual(prepare.await_count, 1)
+        self.assertEqual(deliver.await_args.args[:4], ({"id": "agent-id"}, "hof_custom_document_packages", package, "signwell_delivery_journal"))
+        self.assertEqual(deliver.await_args.args[5], payload)
+        self.assertEqual(deliver.await_args.args[6]["source_revisions"], ["revision-1"])
+        self.assertEqual(result["status"], "sent")
+        self.assertEqual(result["signwellStatus"], "sent")
+        self.assertNotIn("provider-private-id", json.dumps(result))
+
+
+    def test_package_sender_honors_the_existing_txr_signing_gate(self):
+        with patch.object(API, "TXR_SIGNING_ENABLED", False), \
+             patch.object(API, "_prepare_agent_document_package_signing", AsyncMock()) as prepare, \
+             self.assertRaisesRegex(PermissionError, "not available"):
+            asyncio.run(API._send_agent_document_package({"id": "agent-id"}, "package", ["one", "two"]))
+        prepare.assert_not_awaited()
+
+
+    def test_uncertain_package_send_returns_safe_recovery_guidance_once(self):
+        payload = {'action': 'send_agent_document_package',
+                   'packageId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                   'agreementIds': ['11111111-1111-4111-8111-111111111111']}
+        for error in (API.httpx.ReadTimeout('private provider details'),
+                      API.signwell_delivery.DeliveryPending('private provider details')):
+            with self.subTest(error=type(error).__name__), \
+                 patch.object(API, '_send_agent_document_package', AsyncMock(side_effect=error)) as send:
+                code, result = self.request(payload, {'id': 'agent-id'})
+            self.assertEqual(code, 503)
+            self.assertIn('signature status before trying again', result['error'])
+            self.assertNotIn('private', json.dumps(result))
+            send.assert_awaited_once()

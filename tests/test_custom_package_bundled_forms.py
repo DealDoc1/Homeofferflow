@@ -127,3 +127,19 @@ class BundledCustomPackageTests(unittest.TestCase):
         self.assertEqual(payload["recipients"], recipients)
         self.assertTrue(all(field["page"] == 4 for field in payload["fields"][0][3:]))
 
+
+    def test_delivery_context_tracks_included_notice_not_only_primary_file(self):
+        package, row = self.package(True), self.agreement(True)
+        payload = {"metadata": {"form_codes": ["TXR-1507"],
+                               "document_codes": ["TXR-1507", "TXR-1506", "IABS"],
+                               "information_document_codes": ["IABS"]}, "recipients": []}
+        with patch.object(API, "TXR_SIGNING_ENABLED", True), \
+             patch.object(API, "SIGNWELL_ENABLED", True), \
+             patch.object(API, "SIGNWELL_API_KEY", "fictional-not-a-key"), \
+             patch.object(API, "_prepare_agent_document_package_signing", AsyncMock(
+                 return_value=(package["id"], package, [row], payload))), \
+             patch.object(API, "_deliver_tracked_signwell_request", AsyncMock(return_value={
+                 "state": "sent", "message": "QA only", "recovered": False, "document": {}})) as delivery:
+            asyncio.run(API._send_agent_document_package({"id": "agent-7"}, package["id"], [row["id"]]))
+        self.assertEqual(delivery.await_args.args[-1]["document_codes"], ["TXR-1507", "TXR-1506", "IABS"])
+

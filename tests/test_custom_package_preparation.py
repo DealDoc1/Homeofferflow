@@ -216,7 +216,7 @@ class CustomPackagePreparationTests(unittest.TestCase):
                         "packageId": package["id"], "agreementIds": [agreement["id"]]}, {"id": "agent-id"})
                 self.assertEqual(code, 200)
                 self.assertTrue(result["package"]["compatible"])
-                self.assertFalse(result["package"]["combinedSigningAvailable"])
+                self.assertTrue(result["package"]["combinedSigningAvailable"])
                 render.assert_not_awaited()
                 network.assert_not_called()
 

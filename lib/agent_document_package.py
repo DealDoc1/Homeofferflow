@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import uuid
 import base64
+import hashlib
+import json
 
 
 MIN_PACKAGE_DOCUMENTS = 1
@@ -22,6 +24,27 @@ BUYER_SELLER_FORMS = frozenset({
 SELLER_ONLY_FORMS = frozenset({"TREC-62-0"})
 BUYER_ONLY_FORMS = frozenset({"TREC-38-8"})
 CLIENT_FORMS = frozenset({"TXR-1501", "TXR-1506", "TXR-1507", "TXR-1508"})
+
+
+def document_content_fingerprint(draft, render_context):
+    """Bind saved terms and approved rendering inputs without PDF timestamps.
+
+    Only the digest travels in provider metadata; private form answers remain
+    in the owner-scoped database and server rendering context.
+    """
+    transient = {'_hof_signature_delivery', 'signwellStatus', 'signwellDocumentId',
+                 'signwellLastStatusRefresh'}
+    data = draft.get('agreement_data') or {}
+    context = {
+        'id': draft.get('id'), 'form_code': draft.get('form_code'),
+        'form_source_id': draft.get('form_source_id'),
+        'source_revision': draft.get('source_revision'),
+        'client_names': draft.get('client_names'),
+        'agreement_data': {key: value for key, value in data.items() if key not in transient},
+        'render_context': render_context,
+    }
+    encoded = json.dumps(context, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def prepared_document_codes(draft):

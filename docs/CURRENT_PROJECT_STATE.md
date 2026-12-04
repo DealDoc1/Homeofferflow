@@ -1,5 +1,20 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Tracked package delivery/status checkpoint — December 4, 2026
+
+After d69001b7, package dispatch now uses the established tracked coordinator
+with owner/version/time guards and direct private journal storage. Package
+status refresh, signed PDF access and terminal-safe webhooks are locally
+integrated. Form terms and rendering inputs now contribute stable content
+digests, preventing changed compensation/notice terms from reusing an older
+request. Readiness is restored from existing provider flags in this candidate.
+189 focused tests pass with zero skips, including native status compatibility,
+uncertainty/concurrency recovery and actual-source composition. Current main
+re-read unchanged at a8e28221. No hosted writes, sends or deployment occurred.
+Dashboard/prefill integration and coordinated schema/release/provider verification
+remain; original launch 2 is incomplete. See
+`docs/release-evidence/custom-package-tracked-delivery-2026-12-04.md`.
+
 ## PDF composition and preview checkpoint — December 4, 2026
 
 After 96b7380b, the production-base package candidate includes source-bound
