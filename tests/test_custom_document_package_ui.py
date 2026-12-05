@@ -186,6 +186,24 @@ class CustomDocumentPackageUiTests(unittest.TestCase):
         self.assertIn("input?.reportValidity?.()", SCRIPT)
         self.assertLess(SCRIPT.index("if (!validation.valid)"), SCRIPT.index("save_agent_document_package_draft", SCRIPT.index("async function saveDraft")))
 
+    def test_package_assets_are_real_page_elements_outside_embedded_print_templates(self):
+        from html.parser import HTMLParser
+        class Assets(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.scripts = []
+                self.styles = []
+            def handle_starttag(self, tag, attrs):
+                values = dict(attrs)
+                if tag == 'script' and 'agent-custom-document-package.js' in values.get('src', ''):
+                    self.scripts.append(values['src'])
+                if tag == 'style' and values.get('id') == 'hof-custom-document-package-v1':
+                    self.styles.append(values['id'])
+        parser = Assets()
+        parser.feed(HTML)
+        self.assertEqual(len(parser.scripts), 1)
+        self.assertEqual(len(parser.styles), 1)
+
     def test_dashboard_script_parses(self):
         result = subprocess.run(
             ["node", "--check", str(ROOT / "assets" / "agent-custom-document-package.js")],

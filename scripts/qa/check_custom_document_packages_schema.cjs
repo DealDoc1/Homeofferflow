@@ -84,9 +84,28 @@ async function main() {
     const snapshotSql = fs.readFileSync(path.resolve(__dirname,
       '../sql/custom_document_package_schema_snapshot.sql'), 'utf8');
     const readSnapshot = async () => (await admin.query(snapshotSql)).rows[0].schema_snapshot;
+    const readinessMigration = fs.readFileSync(path.resolve(__dirname,
+      '../../supabase/migrations/20261205021444_custom_document_package_schema_snapshot.sql'), 'utf8');
+    await admin.query(readinessMigration);
+    const readRpcSnapshot = async (client = admin) => (await client.query(
+      'select public.hof_custom_document_package_schema_snapshot() as schema_snapshot')).rows[0].schema_snapshot;
+    check((await readRpcSnapshot()).exists === false, 'Readiness RPC reports an absent table');
+    const routine = (await admin.query(`select prosecdef, provolatile, proconfig from pg_proc
+      where oid='public.hof_custom_document_package_schema_snapshot()'::regprocedure`)).rows[0];
+    check(routine.prosecdef === false && routine.provolatile === 's', 'Readiness RPC is stable security invoker');
+    check(routine.proconfig.includes('search_path=pg_catalog'), 'Readiness RPC pins its search path');
+    for (const [role, expected] of [['anon', false], ['authenticated', false], ['service_role', true]]) {
+      check((await admin.query("select has_function_privilege($1,$2,'EXECUTE') as allowed",
+        [role, 'public.hof_custom_document_package_schema_snapshot()'])).rows[0].allowed === expected,
+      `${role} readiness RPC access is ${expected ? 'granted' : 'denied'}`);
+    }
+
     check((await readSnapshot()).exists === false, 'Read-only audit reports an absent table without error');
     await admin.query(migration);
     const reviewedSnapshot = await readSnapshot();
+    assert.deepEqual(await readRpcSnapshot(), reviewedSnapshot);
+    assertions += 1;
+
     check(reviewedSnapshot.exists === true, 'Read-only audit sees the migrated package table');
     await admin.query('begin read only');
     try {
@@ -148,6 +167,9 @@ async function main() {
     };
     const service = await connect();
     await service.query('set role service_role');
+    assert.deepEqual(await readRpcSnapshot(service), reviewedSnapshot);
+    assertions += 1;
+
     await service.query(`insert into public.hof_custom_document_packages
       (id, agent_user_id, transaction_type, document_codes, client_info)
       values ($1, $2, $3, $4::jsonb, $5::jsonb)`,
@@ -163,6 +185,9 @@ async function main() {
     const agent = await connect();
     await agent.query("select set_config('request.jwt.claim.sub', $1, false)", [owner]);
     await agent.query('set role authenticated');
+    await assert.rejects(() => readRpcSnapshot(agent), error => error.code === '42501');
+    assertions += 1;
+
     await assert.rejects(() => agent.query('select id from public.hof_custom_document_packages'),
       error => error.code === '42501');
     assertions += 1;
@@ -244,6 +269,8 @@ async function main() {
         await admin.query(mutation);
         check(JSON.stringify(await readSnapshot()) !== JSON.stringify(reviewedSnapshot),
           `Read-only audit detects ${label}`);
+        check(JSON.stringify(await readRpcSnapshot()) !== JSON.stringify(reviewedSnapshot),
+          `Readiness RPC detects ${label}`);
       } finally { await admin.query('rollback'); }
     }
     const rowCount = (await admin.query('select count(*) from public.hof_custom_document_packages')).rows[0].count;

@@ -16340,49 +16340,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     const safe = value => String(value || '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const flyer = window.open('', '_blank', 'noopener,noreferrer');
     if (!flyer) return platformStatus('sellerCampaignLinkStatus', 'Allow pop-ups to open the printable seller flyer.', 'err');
-    flyer.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${safe(packageName)} | HomeOfferFlow</title><style>@page{size:letter;margin:.5in}body{font-family:Arial,sans-serif;color:#102438;margin:0}.sheet{border:3px solid #c8973f;border-radius:18px;padding:32px;min-height:8.5in;box-sizing:border-box}h1{font-family:Georgia,serif;font-size:34px;line-height:1.08;margin:0 0 12px}.eyebrow{color:#8d641e;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.price{display:inline-block;background:#102f46;color:#fff;border-radius:999px;padding:8px 14px;font-weight:800;margin:10px 0 18px}.box{background:#f5f8fa;border-left:5px solid #c8973f;padding:16px 18px;margin:22px 0;font-size:17px;line-height:1.45}.link{word-break:break-all;font-size:13px;line-height:1.4;padding:12px;background:#edf2f5;border-radius:8px}.fine{font-size:10px;color:#566676;line-height:1.45;margin-top:28px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><main class="sheet"><div class="eyebrow">${safe(campaign)}</div><h1>Sell with a clearer plan.</h1><p style="font-size:19px;line-height:1.45;margin:0">HomeOfferFlow helps Texas owners explore a practical FSBO path before committing to a paid service.</p><div class="box"><strong>${safe(packageName)}</strong><br>${safe(packageDescription)}</div><div class="price">${safe(packagePrice)}</div><p><strong>Start your no-obligation seller request:</strong></p><div class="link">${safe(link)}</div><p class="fine">This is an intake, not checkout, representation, a confirmed service order, or legal advice. Scope, availability, provider involvement, and final pricing are confirmed separately where required.</p></main><script>window.onload=()=>window.print();<\/script><style id="hof-custom-document-package-v1">
-  .offer-crm-header-actions { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
-  .hof-custom-package-dialog { width:min(94vw,44rem); max-height:calc(100dvh - 2rem); overflow:hidden; display:flex; flex-direction:column; }
-  .hof-custom-package-scroll { display:grid; grid-template-columns:minmax(0,1fr); gap:.65rem; overflow:auto; max-height:min(60dvh,36rem); padding:.1rem .2rem .3rem; }
-  .hof-custom-package-group { border:1px solid rgba(255,255,255,.16); border-radius:10px; padding:.65rem .8rem; min-width:0; }
-  .hof-custom-package-group legend,.hof-custom-package-clients legend { padding:0 .35rem; font-weight:800; }
-  .hof-custom-package-option { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.65rem; align-items:start; padding:.55rem 0; cursor:pointer; }
-  .hof-custom-package-option input { margin-top:.25rem; accent-color:var(--gold-light); }
-  .hof-custom-package-option small,.hof-custom-package-recent-list small { display:block; color:var(--gray-light); line-height:1.45; margin-top:.15rem; }
-  .hof-custom-package-saved { border:1px solid rgba(255,255,255,.15); border-radius:10px; padding:.65rem; margin:.3rem 0 .5rem; max-height:8rem; overflow:auto; }
-  .hof-custom-package-saved p { margin:.2rem 0 .5rem; color:var(--gray-light); line-height:1.45; }
-  .hof-custom-package-recent-list,.hof-custom-package-form-list { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem; margin-top:.45rem; }
-  .hof-custom-package-recent-list button,.hof-custom-package-form-list button { text-align:left; }
-  .hof-custom-package-clients { border:1px solid rgba(255,255,255,.16); border-radius:10px; padding:.75rem; min-width:0; }
-  .hof-custom-package-party { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; border:0; padding:.5rem 0; margin:0; }
-  .hof-custom-package-party label { display:grid; gap:.3rem; font-weight:700; }
-  .hof-custom-package-party input { width:100%; min-width:0; box-sizing:border-box; padding:.7rem; border-radius:8px; border:1px solid rgba(255,255,255,.25); background:#fff; color:#17212b; }
-  .hof-custom-package-selected-list { margin:.55rem 0 0 1.25rem; line-height:1.6; }
-  .hof-custom-package-iabs-setup { border:1px solid rgba(232,184,109,.45); border-radius:10px; padding:.75rem; }
-  .hof-custom-package-iabs-setup p { margin:0 0 .65rem; color:var(--gray-light); line-height:1.5; }
-  .hof-custom-package-return { display:flex; align-items:center; justify-content:space-between; gap:1rem; border:1px solid rgba(232,184,109,.55); }
-  .hof-custom-package-return p { flex:1; margin:0; color:var(--gray-light); line-height:1.5; }
-  .hof-custom-package-search { display:grid; gap:.35rem; color:var(--gray-light); font-weight:700; }
-  .hof-custom-package-search[hidden], .hof-custom-package-search-status[hidden] { display:none; }
-  #hofCustomPackageClearSearch { justify-self:start; }
-  #hofCustomPackageClearSearch[hidden] { display:none; }
-  .hof-custom-package-search input { width:100%; box-sizing:border-box; padding:.7rem; border:1px solid rgba(255,255,255,.25); border-radius:8px; background:#fff; color:#17212b; }
-  .hof-custom-package-search-status { min-height:1.25rem; margin:0; color:var(--gray-light); font-size:.88rem; }
-  .hof-custom-package-transaction-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
-  .hof-custom-package-dialog button:disabled { opacity:.55; cursor:not-allowed; filter:saturate(.45); }
-  @media(max-width:600px) {
-    .offer-crm-header-actions { width:100%; }
-    .offer-crm-header-actions button { flex:1 1 100%; width:100%; }
-    .hof-custom-package-dialog { width:calc(100vw - 1rem); max-height:calc(100dvh - 1rem); padding:1rem; }
-    .hof-custom-package-party { grid-template-columns:minmax(0,1fr); }
-    .hof-custom-package-transaction-grid { grid-template-columns:minmax(0,1fr); }
-    .hof-custom-package-return { align-items:stretch; flex-direction:column; }
-    .hof-custom-package-dialog .hof-agreement-footer { flex-wrap:wrap; }
-    .hof-custom-package-dialog .hof-agreement-footer button { flex:1 1 100%; }
-  }
-</style>
-<script src="/assets/agent-custom-document-package.js?v=20261204-package-workflow"></script>
-</body></html>`);
+    flyer.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${safe(packageName)} | HomeOfferFlow</title><style>@page{size:letter;margin:.5in}body{font-family:Arial,sans-serif;color:#102438;margin:0}.sheet{border:3px solid #c8973f;border-radius:18px;padding:32px;min-height:8.5in;box-sizing:border-box}h1{font-family:Georgia,serif;font-size:34px;line-height:1.08;margin:0 0 12px}.eyebrow{color:#8d641e;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.price{display:inline-block;background:#102f46;color:#fff;border-radius:999px;padding:8px 14px;font-weight:800;margin:10px 0 18px}.box{background:#f5f8fa;border-left:5px solid #c8973f;padding:16px 18px;margin:22px 0;font-size:17px;line-height:1.45}.link{word-break:break-all;font-size:13px;line-height:1.4;padding:12px;background:#edf2f5;border-radius:8px}.fine{font-size:10px;color:#566676;line-height:1.45;margin-top:28px}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}}</style></head><body><main class="sheet"><div class="eyebrow">${safe(campaign)}</div><h1>Sell with a clearer plan.</h1><p style="font-size:19px;line-height:1.45;margin:0">HomeOfferFlow helps Texas owners explore a practical FSBO path before committing to a paid service.</p><div class="box"><strong>${safe(packageName)}</strong><br>${safe(packageDescription)}</div><div class="price">${safe(packagePrice)}</div><p><strong>Start your no-obligation seller request:</strong></p><div class="link">${safe(link)}</div><p class="fine">This is an intake, not checkout, representation, a confirmed service order, or legal advice. Scope, availability, provider involvement, and final pricing are confirmed separately where required.</p></main><script>window.onload=()=>window.print();<\/script></body></html>`);
     flyer.document.close();
     try { trackEvent('Seller Campaign Flyer Printed', { package: getVal('sellerCampaignPackage'), surface: 'seller_admin_toolkit' }); } catch (_) {}
     platformStatus('sellerCampaignLinkStatus', 'Printable seller flyer opened. It contains only the selected package, public campaign link, and required intake disclosure.', 'ok');
@@ -29114,5 +29072,47 @@ function hofSpreadsheetCsvCell(value) {
   ensureScope(); baseline = snapshot();
 })(window);
 </script>
+<style id="hof-custom-document-package-v1">
+  .offer-crm-header-actions { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+  .hof-custom-package-dialog { width:min(94vw,44rem); max-height:calc(100dvh - 2rem); overflow:hidden; display:flex; flex-direction:column; }
+  .hof-custom-package-scroll { display:grid; grid-template-columns:minmax(0,1fr); gap:.65rem; overflow:auto; max-height:min(60dvh,36rem); padding:.1rem .2rem .3rem; }
+  .hof-custom-package-group { border:1px solid rgba(255,255,255,.16); border-radius:10px; padding:.65rem .8rem; min-width:0; }
+  .hof-custom-package-group legend,.hof-custom-package-clients legend { padding:0 .35rem; font-weight:800; }
+  .hof-custom-package-option { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.65rem; align-items:start; padding:.55rem 0; cursor:pointer; }
+  .hof-custom-package-option input { margin-top:.25rem; accent-color:var(--gold-light); }
+  .hof-custom-package-option small,.hof-custom-package-recent-list small { display:block; color:var(--gray-light); line-height:1.45; margin-top:.15rem; }
+  .hof-custom-package-saved { border:1px solid rgba(255,255,255,.15); border-radius:10px; padding:.65rem; margin:.3rem 0 .5rem; max-height:8rem; overflow:auto; }
+  .hof-custom-package-saved p { margin:.2rem 0 .5rem; color:var(--gray-light); line-height:1.45; }
+  .hof-custom-package-recent-list,.hof-custom-package-form-list { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem; margin-top:.45rem; }
+  .hof-custom-package-recent-list button,.hof-custom-package-form-list button { text-align:left; }
+  .hof-custom-package-clients { border:1px solid rgba(255,255,255,.16); border-radius:10px; padding:.75rem; min-width:0; }
+  .hof-custom-package-party { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; border:0; padding:.5rem 0; margin:0; }
+  .hof-custom-package-party label { display:grid; gap:.3rem; font-weight:700; }
+  .hof-custom-package-party input { width:100%; min-width:0; box-sizing:border-box; padding:.7rem; border-radius:8px; border:1px solid rgba(255,255,255,.25); background:#fff; color:#17212b; }
+  .hof-custom-package-selected-list { margin:.55rem 0 0 1.25rem; line-height:1.6; }
+  .hof-custom-package-iabs-setup { border:1px solid rgba(232,184,109,.45); border-radius:10px; padding:.75rem; }
+  .hof-custom-package-iabs-setup p { margin:0 0 .65rem; color:var(--gray-light); line-height:1.5; }
+  .hof-custom-package-return { display:flex; align-items:center; justify-content:space-between; gap:1rem; border:1px solid rgba(232,184,109,.55); }
+  .hof-custom-package-return p { flex:1; margin:0; color:var(--gray-light); line-height:1.5; }
+  .hof-custom-package-search { display:grid; gap:.35rem; color:var(--gray-light); font-weight:700; }
+  .hof-custom-package-search[hidden], .hof-custom-package-search-status[hidden] { display:none; }
+  #hofCustomPackageClearSearch { justify-self:start; }
+  #hofCustomPackageClearSearch[hidden] { display:none; }
+  .hof-custom-package-search input { width:100%; box-sizing:border-box; padding:.7rem; border:1px solid rgba(255,255,255,.25); border-radius:8px; background:#fff; color:#17212b; }
+  .hof-custom-package-search-status { min-height:1.25rem; margin:0; color:var(--gray-light); font-size:.88rem; }
+  .hof-custom-package-transaction-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
+  .hof-custom-package-dialog button:disabled { opacity:.55; cursor:not-allowed; filter:saturate(.45); }
+  @media(max-width:600px) {
+    .offer-crm-header-actions { width:100%; }
+    .offer-crm-header-actions button { flex:1 1 100%; width:100%; }
+    .hof-custom-package-dialog { width:calc(100vw - 1rem); max-height:calc(100dvh - 1rem); padding:1rem; }
+    .hof-custom-package-party { grid-template-columns:minmax(0,1fr); }
+    .hof-custom-package-transaction-grid { grid-template-columns:minmax(0,1fr); }
+    .hof-custom-package-return { align-items:stretch; flex-direction:column; }
+    .hof-custom-package-dialog .hof-agreement-footer { flex-wrap:wrap; }
+    .hof-custom-package-dialog .hof-agreement-footer button { flex:1 1 100%; }
+  }
+</style>
+<script src="/assets/agent-custom-document-package.js?v=20261204-package-workflow"></script>
 </body>
 </html>

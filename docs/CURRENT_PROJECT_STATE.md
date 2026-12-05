@@ -1,5 +1,23 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Full candidate verification and schema gate — December 4, 2026
+
+After 318a3b97, the assembled package candidate passes 3,476 full-regression
+tests (29 skips), release preflight and 70 isolated PostgreSQL assertions.
+The first run caught a real package-asset insertion into the embedded offer-
+print template; placement is corrected at the actual page end and a DOM-parser
+regression protects it. An obsolete QA-only composer boundary now permits only
+the two owned package helpers plus fixed QA. Full regression was repeated after
+that material script fix; final desktop/mobile fixture runs also pass.
+The deployment schema check now requires exact package schema/ACL equivalence
+through a private read-only RPC, added by CLI-generated migration
+20261205021444_custom_document_package_schema_snapshot.sql. Original package
+migration stays intact. Live read-only catalog confirms table AND RPC absent;
+apply both only as part of coordinated release. Exact-head CI, actual provider
+completion, fresh cost/deployment checks and canonical verification remain.
+No hosted mutation, real send or deployment. See
+`docs/release-evidence/custom-package-release-verification-2026-12-04.md`.
+
 ## Catalog workflow reconciliation checkpoint — December 4, 2026
 
 After 1c89c63a, TXR-1101/TXR-1102 listing workflows and TREC-55-1/TREC-61-0
