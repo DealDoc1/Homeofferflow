@@ -72,3 +72,28 @@ test('IABS is selectable as an information-only appendix after profile setup', (
   assert.equal(available.enabled, true);
   assert.match(available.details, /Information only/);
 });
+
+test('released standalone workflows are reachable separately without promising package support', () => {
+  for (const code of ['TXR-1101', 'TXR-1102', 'TREC-55-1', 'TREC-61-0']) {
+    const status = context.packageDocumentEligibility({
+      code, availability: 'ready', package_mode: 'separate_only', transactions: ['seller'], requires: [],
+    }, 'seller', 'available');
+    assert.equal(status.baseEnabled, false);
+    assert.equal(status.enabled, false);
+    assert.match(status.details, /Available separately/);
+  }
+});
+
+test('an unavailable separate-workflow opener preserves the current screen and selections', () => {
+  const begin = source.indexOf('  function openForm(');
+  const end = source.indexOf('\n\n  root.hofOpenCustomDocumentPackage', begin);
+  assert.ok(begin >= 0 && end > begin);
+  const state = { removed: false, message: '' };
+  const ctx = vm.createContext({ openers: { 'TXR-1101': ['missingOpener', 'relationships'] }, root: {} });
+  vm.runInContext(`${source.slice(begin, end)}\nthis.openForm = openForm;`, ctx);
+  ctx.openForm({ remove: () => { state.removed = true; },
+    querySelector: () => ({ set textContent(value) { state.message = value; } }) },
+    'seller', { code: 'TXR-1101', name: 'Seller listing' }, null, null);
+  assert.equal(state.removed, false);
+  assert.match(state.message, /choices are still here/);
+});

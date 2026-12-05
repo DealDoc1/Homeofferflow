@@ -9,8 +9,8 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
         self.assertEqual(result["packageName"], "Custom Document Package")
         self.assertEqual(len(result["documents"]), 24)
         by_code = {item["code"]: item for item in result["documents"]}
-        self.assertEqual(by_code["TXR-1101"]["availability"], "source_only")
-        self.assertEqual(by_code["TXR-1102"]["availability"], "source_only")
+        self.assertEqual(by_code["TXR-1101"]["availability"], "ready")
+        self.assertEqual(by_code["TXR-1102"]["availability"], "ready")
         self.assertEqual(by_code["TREC-39-11"]["availability"], "release_candidate")
         self.assertEqual(by_code["IABS"]["package_mode"], "informational_appendix")
         self.assertEqual(by_code["TXR-1506"]["signers"], ["consumer", "agent_or_broker"])
@@ -56,10 +56,10 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
 
     def test_selection_rejects_inactive_forms_wrong_transaction_duplicates_and_invalid_size(self):
         cases = [
-            (["TXR-1101"], "seller", "not available"),
+            (["TXR-1101"], "seller", "separate workflow"),
             (["TREC-39-11"], "seller", "not available"),
             (["TXR-1507"], "seller", "does not match"),
-            (["TREC-61-0"], "seller", "Add TREC-55-1"),
+            (["TREC-61-0"], "seller", "separate workflow"),
             (["TXR-1507", "TXR-1507"], "buyer", "duplicate"),
             ([], "buyer", "between one and 20"),
             (["TREC-39-11"], "other", "transaction type"),
@@ -96,3 +96,13 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
             with self.subTest(info=info), self.assertRaisesRegex(ValueError, error):
                 catalog.validate_draft("buyer", ["TXR-1507"], info)
 
+
+    def test_standalone_catalog_entries_keep_their_real_workflow_but_cannot_create_dead_end_packages(self):
+        items = {item['code']: item for item in catalog.public_catalog()['documents']}
+        for code, transaction in [('TXR-1101', 'seller'), ('TXR-1102', 'landlord'),
+                                  ('TREC-55-1', 'seller'), ('TREC-61-0', 'seller')]:
+            with self.subTest(code=code):
+                self.assertEqual(items[code]['availability'], 'ready')
+                self.assertEqual(items[code]['package_mode'], 'separate_only')
+                with self.assertRaisesRegex(ValueError, 'separate workflow'):
+                    catalog.validate_selection([code], transaction)

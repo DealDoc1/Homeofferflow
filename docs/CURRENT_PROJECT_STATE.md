@@ -1,5 +1,19 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Catalog workflow reconciliation checkpoint — December 4, 2026
+
+After 1c89c63a, TXR-1101/TXR-1102 listing workflows and TREC-55-1/TREC-61-0
+disclosures are accurately marked ready but separate_only. Library actions open
+their existing workflows without losing unsaved package choices. They cannot
+be selected into the current standalone-agreement package adapter. Missing
+openers preserve the screen and explain recovery. Broader combined listing/
+disclosure packages remain unfinished roadmap work, not completed by this fix.
+208 focused Python tests, 43 interaction tests and both offline browser runs
+pass; final mobile/desktop controls visually reviewed. No hosted mutation,
+real send or deployment. See
+`docs/release-evidence/custom-package-catalog-workflows-2026-12-04.md`.
+Next: assembled candidate release checks and coordinated schema/provider gates.
+
 ## Reviewed-send confirmation checkpoint — December 4, 2026
 
 After 7e8a0284, package preview returns packageFingerprint and the unreleased

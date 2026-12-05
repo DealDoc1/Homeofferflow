@@ -148,13 +148,13 @@ class CustomPackagePreparationTests(unittest.TestCase):
             "transaction": "seller", "documents": ["TXR-1101"],
         }, {"id": "agent-id"})
         self.assertEqual(code, 400)
-        self.assertIn("not available", result["error"])
+        self.assertIn("separate workflow", result["error"])
 
 
     def test_draft_validation_api_requires_sign_in_and_returns_normalized_preflight(self):
         payload = {
             "action": "validate_agent_document_package_draft",
-            "transaction": "seller", "documents": ["TREC-55-1"],
+            "transaction": "seller", "documents": ["TXR-1506"],
             "clientInfo": {"parties": [{"name": "Jamie Seller", "email": " JAMIE@example.test "}]},
         }
         self.assertEqual(self.request(payload)[0], 401)

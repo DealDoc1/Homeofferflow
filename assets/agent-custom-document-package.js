@@ -18,6 +18,7 @@
     ['purchase_addendum', 'Purchase addenda'], ['purchase_notice', 'Contract notices'],
   ];
   const openers = {
+    'TXR-1101': ['hofOpenTxr1101Draft', 'relationships'], 'TXR-1102': ['hofOpenTxr1102Draft', 'relationships'],
     'TXR-1501': ['hofOpenTxr1501Draft', 'relationships'], 'TXR-1507': ['hofOpenTxr1507Draft', 'relationships'],
     'TXR-1506': ['hofOpenTxr1506Draft', 'relationships'], 'TXR-1508': ['hofOpenTxr1508Draft', 'relationships'],
     'TXR-1905': ['hofOpenTxr1905Draft', 'relationships'], 'TXR-1914': ['hofOpenTxr1914Draft', 'relationships'],
@@ -162,7 +163,7 @@
       .map(type => transactionLabels[type] || type);
     const fitsTransaction = Array.isArray(item?.transactions) && item.transactions.includes(transaction);
     const iabsSelected = item?.code === 'IABS' && selected.has('IABS');
-    const packageReady = item?.availability === 'ready'
+    const packageReady = (item?.availability === 'ready' && item?.package_mode !== 'separate_only')
       || (item?.code === 'IABS' && (iabsProfileStatus === 'available' || iabsSelected));
     const missingRequirements = (Array.isArray(item?.requires) ? item.requires : [])
       .filter(code => !selected.has(code));
@@ -173,6 +174,8 @@
       details = supportedTransactions.length
         ? `For ${supportedTransactions.join(' or ')}`
         : 'Not available for this transaction';
+    } else if (item?.package_mode === 'separate_only') {
+      details = 'Available separately; opens its own preparation and signing workflow';
     } else if (baseEnabled && missingRequirements.length) {
       details = `Requires ${missingRequirements.join(', ')} in the same package`;
     } else if (item?.code === 'IABS') {
@@ -379,15 +382,15 @@
   }
 
   function openForm(modal, transaction, item, clientInfo, packageId) {
+    const target = openers[item.code];
+    if (!target || typeof root[target[0]] !== 'function') {
+      const status = modal.querySelector('#hofCustomPackageStatus');
+      if (status) status.textContent = `We couldn’t open ${item.name}. Your document choices are still here. Please try again.`;
+      return;
+    }
     root.hofSetCustomPackageClientPrefill({});
     modal.remove();
     customPackageReturnFocus = null;
-    const target = openers[item.code];
-    if (!target || typeof root[target[0]] !== 'function') {
-      const status = document.getElementById('agentWorkflowStartStatus');
-      if (status) status.textContent = `${item.name} is not available to prepare in this workspace yet.`;
-      return;
-    }
     if (prefillableFormCodes.has(item.code)) {
       root.hofSetCustomPackageClientPrefill({
         packageId,
@@ -1043,7 +1046,7 @@
       searchStatus.hidden = false;
       existingIabsSelection = preselected.includes('IABS');
       setStepTitle('Choose the documents you need');
-      intro.textContent = 'The full HomeOfferFlow document library is shown. Select released documents that fit this transaction; other forms stay visible but unavailable.';
+      intro.textContent = 'The full HomeOfferFlow document library is shown. Select documents for this package, or open a separate workflow below.';
       const selectedCodes = new Set(preselected);
       choices.innerHTML = groups.map(([key, label]) => {
         const members = items.filter(item => item.group === key);
@@ -1053,9 +1056,15 @@
           const eligibility = packageDocumentEligibility(item, transaction, iabsProfileStatus, selectedCodes);
           const details = eligibility.details;
           const searchText = `${item.code} ${item.name} ${label} ${details}`.toLowerCase();
-          return `<label class="hof-custom-package-option" data-package-document-option data-package-search="${esc(searchText)}"><input type="checkbox" value="${esc(item.code)}" data-package-base-enabled="${eligibility.baseEnabled}" data-package-requires="${esc((item.requires || []).join(','))}" data-package-name="${esc(item.name)}" data-package-group-label="${esc(label)}" ${eligibility.enabled ? '' : 'disabled'} ${eligibility.enabled && selected ? 'checked' : ''}><span><strong>${esc(item.name)}</strong><small data-package-document-detail>${esc(details)}</small></span></label>`;
+          return `<div data-package-document-option data-package-search="${esc(searchText)}"><label class="hof-custom-package-option"><input type="checkbox" value="${esc(item.code)}" data-package-base-enabled="${eligibility.baseEnabled}" data-package-requires="${esc((item.requires || []).join(','))}" data-package-name="${esc(item.name)}" data-package-group-label="${esc(label)}" ${eligibility.enabled ? '' : 'disabled'} ${eligibility.enabled && selected ? 'checked' : ''}><span><strong>${esc(item.name)}</strong><small data-package-document-detail>${esc(details)}</small></span></label>${eligibility.fitsTransaction && item.package_mode === 'separate_only' ? `<button type="button" class="btn-secondary" data-package-separate-code="${esc(item.code)}" aria-label="Open ${esc(item.name)} separately">Open separately</button>` : ''}</div>`;
         }).join('')}</fieldset>`;
       }).join('');
+      choices.querySelectorAll('[data-package-separate-code]').forEach(button => button.addEventListener('click', () => {
+        const item = items.find(document => document.code === button.dataset.packageSeparateCode);
+        root.hofCustomDocumentPackageSelection = { transaction,
+          documents: Array.from(choices.querySelectorAll('input[type="checkbox"]:checked')).map(input => input.value) };
+        if (item?.package_mode === 'separate_only') openForm(modal, transaction, item, null, null);
+      }));
       let buyerStarter;
       if (transaction === 'buyer' && !savedId && !preselected.length) {
         const notice = items.find(item => item.code === 'TXR-1506');
@@ -1293,7 +1302,7 @@
         selectedForms = (root.hofCustomDocumentPackageSelection.documents || [])
           .map(code => items.find(item => item.code === code)).filter(Boolean);
       }
-      intro.textContent = 'The full HomeOfferFlow document library is shown. Select released documents that fit this transaction; other forms stay visible but unavailable.';
+      intro.textContent = 'The full HomeOfferFlow document library is shown. Select documents for this package, or open a separate workflow below.';
       if (!signatureStatusOnly.has(packageStatus)) renderSelection(selectedForms.map(item => item.code));
       if (document.activeElement === dialog) modal.querySelector('#hofCustomPackageCancel').focus();
       if (savedId) {

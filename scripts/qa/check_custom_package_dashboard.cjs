@@ -93,7 +93,13 @@ async function runViewport(viewport) {
     return route.fulfill({ json: { ok: true, ...result } });
   });
   await page.goto('http://hof-ui.test/');
-  await page.evaluate(() => { window.hofAuth = { session: { access_token: 'fictional-local-only', user: { id: 'qa-agent' } } }; });
+  await page.evaluate(() => {
+    window.hofAuth = { session: { access_token: 'fictional-local-only', user: { id: 'qa-agent' } } };
+    window.__qaSeparateWorkflows = [];
+    window.hofOpenTxr1101Draft = () => window.__qaSeparateWorkflows.push('seller_listing');
+    window.hofOpenTxr1102Draft = () => window.__qaSeparateWorkflows.push('lease_listing');
+    window.openSellerDisclosureDraftWorkspace = () => window.__qaSeparateWorkflows.push('seller_disclosure');
+  });
   await page.addScriptTag({ content: script });
   const snapshot = async name => {
     const file = path.join(output, `${viewport.width}-${name}.png`);
@@ -114,6 +120,22 @@ async function runViewport(viewport) {
     assert.ok(metrics.width <= metrics.viewport);
     assert.notEqual(metrics.color, metrics.background);
     await snapshot(`${transaction}-library`);
+    const separateCodes = transaction === 'seller' ? ['TXR-1101', 'TREC-55-1']
+      : transaction === 'landlord' ? ['TXR-1102'] : [];
+    for (const code of separateCodes) {
+      await page.locator('input[value="TXR-1506"]').check();
+      assert.equal(await page.locator(`input[value="${code}"]`).isDisabled(), true);
+      const count = await page.evaluate(() => window.__qaSeparateWorkflows.length);
+      await page.locator(`[data-package-separate-code="${code}"]`).scrollIntoViewIfNeeded();
+      await snapshot(`separate-${code}`);
+      await page.locator(`[data-package-separate-code="${code}"]`).click();
+      await page.waitForFunction(count => window.__qaSeparateWorkflows.length === count + 1, count);
+      assert.equal(await page.locator('#hofCustomDocumentPackage').count(), 0);
+      await page.locator('#packageEntry').click();
+      await page.locator(`[data-package-transaction="${transaction}"]`).click();
+      await page.locator('#hofCustomPackageSearch').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('input[value="TXR-1506"]').isChecked(), true, 'Separate workflow must retain unsaved package choices.');
+    }
     await page.locator('#hofCustomPackageCancel').click();
   }
   await page.locator('#packageEntry').click();
@@ -163,7 +185,9 @@ async function runViewport(viewport) {
   await page.evaluate(() => window.hofClearCustomDocumentPackage());
   assert.equal(await page.locator('#hofCustomDocumentPackage').count(), 0);
   assert.deepEqual(errors, []);
-  receipt.viewports.push({ width: viewport.width, height: viewport.height, transactionLibraries: 4,
+  const separateWorkflows = await page.evaluate(() => window.__qaSeparateWorkflows);
+  assert.deepEqual(separateWorkflows, ['seller_listing', 'seller_disclosure', 'lease_listing']);
+  receipt.viewports.push({ separateWorkflows, width: viewport.width, height: viewport.height, transactionLibraries: 4,
     saveAttempts: saves.length, fictionalSends: sends, sendAttempts, staleReviewRecovered: true, reopened: true, signedDownload: true });
   await context.close();
 }
