@@ -1,5 +1,18 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Reviewed-send confirmation checkpoint — December 4, 2026
+
+After 7e8a0284, package preview returns packageFingerprint and the unreleased
+send API requires confirmedPackageFingerprint. A shared server context binds
+review and delivery; changed content or signers is refused before delivery,
+while delivery bookkeeping does not invalidate retries. The dashboard clears
+stale confirmation, hides Send after 409 and preserves forms for fresh review.
+207 focused Python tests, 41 interaction tests and both offline browser journeys
+pass. The mobile changed-review screen is visually checked. No PDF change,
+hosted write, real provider send or deployment. See
+`docs/release-evidence/custom-package-reviewed-send-2026-12-04.md`.
+Catalog reconciliation and coordinated schema/full release/provider gates remain.
+
 ## Package dashboard integration checkpoint — December 4, 2026
 
 After 9d5c95e7, the production-base dashboard includes the custom package entry,

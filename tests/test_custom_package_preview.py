@@ -222,6 +222,7 @@ class CustomPackagePreviewTests(unittest.TestCase):
     def test_package_send_api_is_authenticated_and_accepts_only_saved_record_ids(self):
         payload = {
             "action": "send_agent_document_package",
+            "confirmedPackageFingerprint": "a" * 64,
             "packageId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
             "agreementIds": [
                 "11111111-1111-4111-8111-111111111111",
@@ -260,7 +261,9 @@ class CustomPackagePreviewTests(unittest.TestCase):
              patch.object(API, "SIGNWELL_API_KEY", "fictional"), \
              patch.object(API, "_prepare_agent_document_package_signing", AsyncMock(return_value=(package_id, package, agreements, payload))) as prepare, \
              patch.object(API, "_deliver_tracked_signwell_request", AsyncMock(return_value=delivery)) as deliver:
-            result = asyncio.run(API._send_agent_document_package({"id": "agent-id"}, package_id, ["one"]))
+            result = asyncio.run(API._send_agent_document_package({"id": "agent-id"}, package_id, ["one"],
+                API.signwell_delivery.request_fingerprint(payload, API._agent_document_package_signing_context(
+                    {"id": "agent-id"}, package_id, package, agreements, payload))))
         self.assertEqual(prepare.await_count, 1)
         self.assertEqual(deliver.await_args.args[:4], ({"id": "agent-id"}, "hof_custom_document_packages", package, "signwell_delivery_journal"))
         self.assertEqual(deliver.await_args.args[5], payload)
@@ -279,7 +282,7 @@ class CustomPackagePreviewTests(unittest.TestCase):
 
 
     def test_uncertain_package_send_returns_safe_recovery_guidance_once(self):
-        payload = {'action': 'send_agent_document_package',
+        payload = {'action': 'send_agent_document_package', 'confirmedPackageFingerprint': 'a' * 64,
                    'packageId': 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
                    'agreementIds': ['11111111-1111-4111-8111-111111111111']}
         for error in (API.httpx.ReadTimeout('private provider details'),

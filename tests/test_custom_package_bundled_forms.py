@@ -140,6 +140,8 @@ class BundledCustomPackageTests(unittest.TestCase):
                  return_value=(package["id"], package, [row], payload))), \
              patch.object(API, "_deliver_tracked_signwell_request", AsyncMock(return_value={
                  "state": "sent", "message": "QA only", "recovered": False, "document": {}})) as delivery:
-            asyncio.run(API._send_agent_document_package({"id": "agent-7"}, package["id"], [row["id"]]))
+            asyncio.run(API._send_agent_document_package({"id": "agent-7"}, package["id"], [row["id"]],
+                API.signwell_delivery.request_fingerprint(payload, API._agent_document_package_signing_context(
+                    {"id": "agent-7"}, package["id"], package, [row], payload))))
         self.assertEqual(delivery.await_args.args[-1]["document_codes"], ["TXR-1507", "TXR-1506", "IABS"])
 

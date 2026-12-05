@@ -36,6 +36,8 @@ async function runViewport(viewport) {
   let draft = null;
   const saves = [];
   let sends = 0;
+  let sendAttempts = 0;
+  let reviewToken = 'a'.repeat(64);
   const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
   const candidates = () => ids.map((id, i) => ({ id, formCode: ['TXR-1507', 'TXR-1506'][i],
     documentCodes: [['TXR-1507'], ['TXR-1506']][i], clientNames: draft.clientInfo.parties.map(p => p.name),
@@ -67,13 +69,19 @@ async function runViewport(viewport) {
       else if (action === 'validate_agent_document_package_agreements') result = { package: {
         packageId: draft.id, compatible: true, agreements: candidates(), combinedSigningAvailable: true, sent: false } };
       else if (action === 'preview_agent_document_package_signing') result = { preview: {
-        packageId: draft.id, documents: candidates().map(p => ({ ...p, fieldCount: 10 })),
+        packageId: draft.id, packageFingerprint: reviewToken, documents: candidates().map(p => ({ ...p, fieldCount: 10 })),
         informationDocuments: ['IABS'], combinedSigningAvailable: true, sent: false, providerRequestCreated: false,
         recipients: [...draft.clientInfo.parties, { name: 'QA Associate', email: 'qa-agent@example.test' }] } };
       else if (action === 'send_agent_document_package') {
+        sendAttempts++;
+        assert.equal(body.confirmedPackageFingerprint, reviewToken);
+        if (sendAttempts === 1) {
+          reviewToken = 'b'.repeat(64);
+          return route.fulfill({ status: 409, json: { error: 'Fictional changed-package test.' } });
+        }
         sends++;
         assert.deepEqual(body.agreementIds, ids);
-        assert.deepEqual(Object.keys(body).sort(), ['action', 'agreementIds', 'packageId']);
+        assert.deepEqual(Object.keys(body).sort(), ['action', 'agreementIds', 'confirmedPackageFingerprint', 'packageId']);
         draft.status = 'sent'; draft.sent = true; draft.deliveryTracked = true;
         result = { package: { ...draft, signwellStatus: 'sent', message: 'Fictional package sent.' } };
       } else throw Error(`Unexpected UI action: ${action}`);
@@ -138,6 +146,11 @@ async function runViewport(viewport) {
   await page.locator('#hofCustomPackagePreviewDetails').scrollIntoViewIfNeeded();
   await snapshot('signer-review');
   await page.locator('#hofCustomPackageSend').click();
+  await page.waitForFunction(() => document.querySelector('#hofCustomPackageSend').hidden);
+  assert.equal(sends, 0, 'Changed review must not send.');
+  await snapshot('changed-review');
+  await page.locator('#hofCustomPackagePreview').click();
+  await page.locator('#hofCustomPackageSend').click();
   await page.locator('#hofCustomPackageRefresh').waitFor({ state: 'visible' });
   assert.equal(sends, 1);
   await page.locator('#hofCustomPackageRefresh').click();
@@ -151,7 +164,7 @@ async function runViewport(viewport) {
   assert.equal(await page.locator('#hofCustomDocumentPackage').count(), 0);
   assert.deepEqual(errors, []);
   receipt.viewports.push({ width: viewport.width, height: viewport.height, transactionLibraries: 4,
-    saveAttempts: saves.length, fictionalSends: sends, reopened: true, signedDownload: true });
+    saveAttempts: saves.length, fictionalSends: sends, sendAttempts, staleReviewRecovered: true, reopened: true, signedDownload: true });
   await context.close();
 }
 (async () => {

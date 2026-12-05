@@ -879,6 +879,22 @@ async def _prepare_agent_document_package_signing(user, package_id, agreement_id
     return normalized_package_id, package, agreements, payload
 
 
+def _agent_document_package_signing_context(user, package_id, package, agreements, payload):
+    """Use the same stable identity for preview confirmation and delivery retries."""
+    document_codes = list(payload.get("metadata", {}).get("document_codes")
+                          or payload.get("metadata", {}).get("form_codes") or [])
+    information_document_codes = list(payload.get("metadata", {}).get("information_document_codes") or [])
+    document_codes.extend(code for code in information_document_codes if code not in document_codes)
+    source_revisions = [str(row.get("source_revision") or "") for row in agreements]
+    return {
+        "owner_id": str(user["id"]), "package_id": package_id,
+        "transaction_type": package.get("transaction_type"),
+        "document_codes": document_codes, "source_revisions": source_revisions,
+        "information_document_codes": information_document_codes,
+        "client_info": package.get("client_info") or {},
+    }
+
+
 async def _preview_agent_document_package_signing(user, package_id, agreement_ids):
     """Render and review current approved-source forms without provider calls."""
     normalized_package_id, package, agreements, payload = await _prepare_agent_document_package_signing(
@@ -886,6 +902,8 @@ async def _preview_agent_document_package_signing(user, package_id, agreement_id
     )
     return {
         "packageId": normalized_package_id,
+        "packageFingerprint": signwell_delivery.request_fingerprint(payload,
+            _agent_document_package_signing_context(user, normalized_package_id, package, agreements, payload)),
         "documents": [
             {"formCode": code, "fileName": item["name"], "fieldCount": len(fields),
              "documentCodes": agent_document_package.prepared_document_codes(agreement)}
@@ -900,29 +918,23 @@ async def _preview_agent_document_package_signing(user, package_id, agreement_id
 
 
 
-async def _send_agent_document_package(user, package_id, agreement_ids):
+async def _send_agent_document_package(user, package_id, agreement_ids, confirmed_fingerprint=None):
     """Send one verified multi-file request through the durable SignWell journal."""
     if not TXR_SIGNING_ENABLED:
         raise PermissionError("Signature sending is not available right now. Your package remains saved for review.")
     if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
         raise RuntimeError("The signing service is temporarily unavailable. Your package remains saved for review.")
+    if not isinstance(confirmed_fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmed_fingerprint):
+        raise ValueError("Review the current package and signer details before sending.")
     package_id, package, agreements, payload = await _prepare_agent_document_package_signing(
         user, package_id, agreement_ids
     )
     if package.get("status") not in {"draft", "ready_for_review", "failed"}:
         raise PermissionError("This package has already been sent. Refresh its signature status to continue.")
-    document_codes = list(payload.get("metadata", {}).get("document_codes")
-                          or payload.get("metadata", {}).get("form_codes") or [])
-    information_document_codes = list(payload.get("metadata", {}).get("information_document_codes") or [])
-    document_codes.extend(code for code in information_document_codes if code not in document_codes)
-    source_revisions = [str(row.get("source_revision") or "") for row in agreements]
-    context = {
-        "owner_id": str(user["id"]), "package_id": package_id,
-        "transaction_type": package.get("transaction_type"),
-        "document_codes": document_codes, "source_revisions": source_revisions,
-        "information_document_codes": information_document_codes,
-        "client_info": package.get("client_info") or {},
-    }
+    context = _agent_document_package_signing_context(user, package_id, package, agreements, payload)
+    current_fingerprint = signwell_delivery.request_fingerprint(payload, context)
+    if not secrets.compare_digest(current_fingerprint, confirmed_fingerprint):
+        raise PermissionError("This package changed after review. Review the current documents and signers again before sending.")
     delivery = await _deliver_tracked_signwell_request(
         user, "hof_custom_document_packages", package, "signwell_delivery_journal", {}, payload, context,
     )
@@ -11097,12 +11109,12 @@ class handler(BaseHTTPRequestHandler):
                 _json(self, 200, {"ok": True, "preview": preview})
                 return
             if data.get("action") == "send_agent_document_package":
-                if set(data) != {"action", "packageId", "agreementIds"}:
+                if set(data) != {"action", "packageId", "agreementIds", "confirmedPackageFingerprint"}:
                     _json(self, 400, {"error": "Provide only the package draft and saved agreement IDs."})
                     return
                 try:
                     result = asyncio.run(_send_agent_document_package(
-                        user, data.get("packageId"), data.get("agreementIds")
+                        user, data.get("packageId"), data.get("agreementIds"), data.get("confirmedPackageFingerprint")
                     ))
                 except ValueError as exc:
                     _json(self, 400, {"error": str(exc)})

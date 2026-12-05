@@ -770,6 +770,7 @@
       let candidates = [];
       let validated = false;
       let selectedAgreementIds = [];
+      let confirmedPackageFingerprint = null;
       let preparedSelectionRevision = 0;
       const reviewIsCurrent = revision => candidatesEl.isConnected && revision === preparedSelectionRevision;
       const updateCheck = () => {
@@ -816,7 +817,7 @@
             }
             if (input.checked && candidatesEl.querySelectorAll('input[type="checkbox"]:checked').length > 8) input.checked = false;
             preparedSelectionRevision += 1;
-            validated = false; selectedAgreementIds = []; previewDetails.hidden = true;
+            validated = false; selectedAgreementIds = []; confirmedPackageFingerprint = null; previewDetails.hidden = true;
             previewButton.disabled = false; previewButton.textContent = 'Review signer details';
             sendButton.hidden = true; sendButton.disabled = true;
             previewDetails.innerHTML = ''; checkStatus.textContent = ''; updateCheck();
@@ -881,6 +882,7 @@
         const startedWithFocus = document.activeElement === previewButton;
         previewDetails.hidden = true;
         previewDetails.replaceChildren();
+        confirmedPackageFingerprint = null;
         sendButton.hidden = true;
         sendButton.disabled = true;
         previewButton.disabled = true; previewButton.textContent = 'Preparing review…';
@@ -893,7 +895,8 @@
           const preview = result.preview;
           if (preview?.packageId !== packageId || !Array.isArray(preview.documents) || !preview.documents.length ||
               !Array.isArray(preview.recipients) || !preview.recipients.length ||
-              typeof preview.combinedSigningAvailable !== 'boolean') {
+              typeof preview.combinedSigningAvailable !== 'boolean' ||
+              !/^[0-9a-f]{64}$/.test(preview.packageFingerprint || '')) {
             throw new Error('The signer review response was incomplete.');
           }
           const selectedDocumentLabel = preview.documents.length === 1 ? 'selected document' : 'selected documents';
@@ -903,6 +906,7 @@
           const infoNote = (preview.informationDocuments || []).includes('IABS')
             ? '<p>Your saved IABS is included once as information-only pages. It has no signature fields.</p>' : '';
           previewDetails.innerHTML = `<strong>Signer review</strong><ul>${preview.documents.map(item => `<li>${preparedCandidateCodes(item).filter(code => code !== 'IABS').map(code => esc(selectedForms.find(form => form.code === code)?.name || code)).join(' + ')} · ${item.fieldCount} signing fields</li>`).join('')}</ul>${infoNote}${sendingNote}<ul>${preview.recipients.map(item => `<li>${esc(item.name)} · ${esc(item.email)}</li>`).join('')}</ul><p>Saved packets keep their included documents together. Each file uses its current approved sources.</p>`;
+          confirmedPackageFingerprint = preview.packageFingerprint;
           previewDetails.hidden = false;
           sendButton.hidden = !preview.combinedSigningAvailable; sendButton.disabled = !preview.combinedSigningAvailable;
           checkStatus.textContent = preview.combinedSigningAvailable
@@ -919,13 +923,13 @@
         previewButton.disabled = false; previewButton.textContent = 'Review signer details';
       });
       sendButton.addEventListener('click', async () => {
-        if (!validated || !selectedAgreementIds.length || sendButton.disabled) return;
+        if (!validated || !selectedAgreementIds.length || !confirmedPackageFingerprint || sendButton.disabled) return;
         sendButton.disabled = true; sendButton.textContent = 'Sending…';
         const reviewControls = [...choices.querySelectorAll('button:enabled, input:enabled')];
         reviewControls.forEach(control => { control.disabled = true; });
         checkStatus.textContent = 'Sending the combined package and confirming its delivery status…';
         try {
-          const result = await api('send_agent_document_package', { packageId, agreementIds: selectedAgreementIds });
+          const result = await api('send_agent_document_package', { packageId, agreementIds: selectedAgreementIds, confirmedPackageFingerprint });
           if (!candidatesEl.isConnected) return;
           packageStatus = result.package.status; packageSignwellStatus = result.package.signwellStatus;
           checkStatus.textContent = result.package.message;
@@ -933,8 +937,18 @@
         } catch (error) {
           if (!candidatesEl.isConnected) return;
           checkStatus.textContent = safeError(error, 'Delivery could not be confirmed. Refresh the package status before retrying.');
-          sendButton.disabled = false; sendButton.textContent = 'Retry this saved request';
-          if (document.activeElement === document.body) sendButton.focus({ preventScroll: true });
+          if (error?.status === 409) {
+            confirmedPackageFingerprint = null;
+            previewDetails.hidden = true;
+            sendButton.hidden = true;
+            previewButton.disabled = false;
+            checkStatus.textContent = 'This package changed or is no longer available to send. Review its current documents and signer details again.';
+          } else {
+            sendButton.disabled = false; sendButton.textContent = 'Retry this saved request';
+          }
+          if (document.activeElement === document.body) {
+            (error?.status === 409 ? previewButton : sendButton).focus({ preventScroll: true });
+          }
         } finally {
           reviewControls.forEach(control => { control.disabled = false; });
         }
