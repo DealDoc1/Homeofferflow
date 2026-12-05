@@ -1,3 +1,4 @@
+import json
 import importlib.util
 import io
 import tempfile
@@ -17,6 +18,7 @@ FIX_MIGRATION = (
     ROOT
     / "supabase/migrations/20260922053000_fix_release_schema_readiness_coalesce.sql"
 ).read_text(encoding="utf-8")
+CUSTOM_PACKAGE_SCHEMA = json.loads((ROOT / "scripts/qa/contracts/custom_document_package.schema.json").read_text())
 SPEC = importlib.util.spec_from_file_location("check_production_schema_readiness", SCRIPT)
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
@@ -39,6 +41,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         @contextmanager
         def open_fixture(request, timeout):
             requests.append(request)
+            if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
+                yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
+                return
             body = {"contract": MODULE.EXPECTED_CONTRACT, "ready": True, "missing": []} if len(requests) == 1 else []
             if request.full_url.endswith('/rpc/hof_purchase_disclosure_schema_readiness'):
                 body = {'contract':'homeofferflow-purchase-disclosure-v1','ready':True,'missing':[]}
@@ -52,7 +57,7 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         with patch.object(MODULE, 'urlopen', side_effect=open_fixture):
             result = MODULE.fetch_readiness('https://fixture.supabase.co', 'sb_secret_fixture')
         self.assertTrue(result['ready'])
-        self.assertEqual(len(requests), 8)
+        self.assertEqual(len(requests), 9)
         self.assertTrue(requests[0].full_url.endswith('/rpc/hof_seller_disclosure_schema_readiness'))
         self.assertEqual(requests[1].method, 'GET')
         self.assertIn('onboarding_public_contact_phone', requests[1].full_url)
@@ -65,6 +70,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         self.assertIn('select=signature_offer_id&limit=0', requests[4].full_url)
         self.assertTrue(requests[5].full_url.endswith('/rpc/hof_rental_source_schema_readiness'))
         self.assertTrue(requests[7].full_url.endswith('/rpc/hof_release_schema_readiness'))
+        self.assertTrue(requests[8].full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'))
+        self.assertEqual(requests[8].method, 'POST')
+        self.assertEqual(requests[8].data, b'{}')
 
     def test_listing_candidate_requires_the_validated_form_capability_even_when_existing_gates_pass(self):
         import json
@@ -73,6 +81,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         core = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[],'lease_listing_ready':True}
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
+                yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
+                return
             rpc = request.full_url.rsplit('/', 1)[-1]
             contracts = {
                 'hof_seller_disclosure_schema_readiness': MODULE.EXPECTED_CONTRACT,
@@ -110,6 +121,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         from contextlib import contextmanager
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
+                yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
+                return
             body = []
             if request.full_url.endswith('/rpc/hof_seller_disclosure_schema_readiness'):
                 body = {'contract':MODULE.EXPECTED_CONTRACT,'ready':True,'missing':[]}
@@ -133,6 +147,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
                        {'contract':'homeofferflow-rental-source-schema-v1','ready':True,'missing':['source-code:TXR-2015']}):
             @contextmanager
             def open_fixture(request, timeout):
+                if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
+                    yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
+                    return
                 body = []
                 if request.full_url.endswith('/rpc/hof_seller_disclosure_schema_readiness'):
                     body = {'contract':MODULE.EXPECTED_CONTRACT,'ready':True,'missing':[]}
@@ -157,6 +174,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
 
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
+                yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
+                return
             rpc = request.full_url.rsplit('/', 1)[-1]
             contracts = {
                 'hof_seller_disclosure_schema_readiness': MODULE.EXPECTED_CONTRACT,
@@ -196,6 +216,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         @contextmanager
         def open_fixture(request, timeout):
             calls.append(request.full_url)
+            if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
+                yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
+                return
             if len(calls) == 1:
                 yield io.StringIO(json.dumps({'contract':MODULE.EXPECTED_CONTRACT, 'ready':True, 'missing':[]}))
             else:

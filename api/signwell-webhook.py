@@ -297,6 +297,28 @@ async def _update_seller_disclosure(document_id, mapped_status, mapped_signwell_
         )
 
 
+async def _update_custom_document_package(document_id, mapped_status, mapped_signwell_status, payload):
+    """Keep a combined agent package lifecycle scoped to its provider document."""
+    if not document_id or not mapped_status or mapped_status == "Generated" or not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+        return None
+    now = datetime.now(timezone.utc).isoformat()
+    state = _standalone_status_for(mapped_status)
+    update_payload = {
+        "status": state, "signwell_status": mapped_signwell_status, "updated_at": now,
+    }
+    if state in {"sent", "signed"}:
+        update_payload["sent_at"] = now
+    if state == "signed":
+        update_payload["signed_at"] = now
+    async with httpx.AsyncClient(timeout=12) as client:
+        return await client.patch(
+            f"{SUPABASE_URL}/rest/v1/hof_custom_document_packages?"
+            f"signwell_document_id=eq.{urllib.parse.quote(document_id, safe='')}"
+            f"{_lifecycle_update_guard(mapped_status, standalone=True)}&select=id,status,signwell_status",
+            headers=_headers(), json=update_payload,
+        )
+
+
 async def _partner_agreement_completed_in_signwell(document_id):
     """Confirm completion at SignWell before a commercial placement can unlock.
 
@@ -394,6 +416,7 @@ class handler(BaseHTTPRequestHandler):
             patch_resp = None
             standalone_patch_resp = None
             seller_disclosure_patch_resp = None
+            custom_package_patch_resp = None
             partner_agreement_patch_resp = None
             try:
                 event_resp = asyncio.run(_insert_event(document_id, event_type, payload, mapped_status, mapped_signwell_status))
@@ -420,6 +443,14 @@ class handler(BaseHTTPRequestHandler):
             except Exception as e:
                 print("signwell seller disclosure patch failed", repr(e))
             try:
+                custom_package_patch_resp = asyncio.run(
+                    _update_custom_document_package(
+                        document_id, mapped_status, mapped_signwell_status, payload
+                    )
+                )
+            except Exception as e:
+                print("signwell custom package patch failed", repr(e))
+            try:
                 partner_agreement_patch_resp = asyncio.run(
                     _update_partner_agreement(document_id, event_type)
                 )
@@ -436,6 +467,7 @@ class handler(BaseHTTPRequestHandler):
                 "event_status_code": getattr(event_resp, "status_code", None),
                 "patch_status_code": getattr(patch_resp, "status_code", None),
                 "standalone_patch_status_code": getattr(standalone_patch_resp, "status_code", None),
+                "custom_package_patch_status_code": getattr(custom_package_patch_resp, "status_code", None),
                 "partner_agreement_patch_status_code": getattr(partner_agreement_patch_resp, "status_code", None),
             })
         except Exception as e:

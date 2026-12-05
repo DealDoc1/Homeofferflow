@@ -12,6 +12,14 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from scripts.check_custom_package_schema_snapshot import compare as compare_custom_package_schema
+
+CUSTOM_PACKAGE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/custom_document_package.schema.json"
+
+
 EXPECTED_CONTRACT = "homeofferflow-release-schema-v2"
 URL_KEYS = ("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "VITE_SUPABASE_URL")
 SERVICE_KEY_KEYS = (
@@ -139,6 +147,18 @@ def fetch_readiness(url: str, service_key: str) -> dict:
         if not isinstance(core, dict) or core.get('lease_listing_ready') is not True:
             payload['ready'] = False
             payload['missing'] = [*(payload.get('missing') or []), 'lease-listing-txr1102:not-ready']
+        if payload.get('ready') is True:
+            package_probe = Request(
+                f"{url.rstrip('/')}/rest/v1/rpc/hof_custom_document_package_schema_snapshot",
+                data=b'{}', headers=request_headers(service_key), method='POST',
+            )
+            with urlopen(package_probe, timeout=30) as response:
+                snapshot = json.load(response)
+            differences = compare_custom_package_schema(snapshot, json.loads(CUSTOM_PACKAGE_CONTRACT.read_text()))
+            if differences:
+                payload['ready'] = False
+                payload['missing'] = [*(payload.get('missing') or []),
+                    *('custom-package:' + item for item in differences)]
     return payload
 
 
