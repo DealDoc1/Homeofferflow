@@ -16,14 +16,23 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BuyerQAReleaseBoundaryTests(unittest.TestCase):
-    def test_shared_composer_has_only_the_fixed_qa_consumer_in_product_code(self):
-        consumers = []
+    def test_shared_composer_has_only_fixed_qa_and_owned_package_consumers(self):
+        consumers = set()
+        def inspect(node, filename, function=None):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                function = node.name
+            if isinstance(node, ast.ImportFrom) and node.module == 'lib.representation_package':
+                consumers.add((filename, function))
+            for child in ast.iter_child_nodes(node):
+                inspect(child, filename, function)
         for folder in ('lib', 'api'):
             for path in (ROOT / folder).glob('*.py'):
-                for node in ast.walk(ast.parse(path.read_text())):
-                    if isinstance(node, ast.ImportFrom) and node.module == 'lib.representation_package':
-                        consumers.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(consumers, ['lib/buyer_representation_signing_qa.py'])
+                inspect(ast.parse(path.read_text()), path.relative_to(ROOT).as_posix())
+        self.assertEqual(consumers, {
+            ('lib/buyer_representation_signing_qa.py', None),
+            ('api/admin-dashboard.py', '_append_representation_package'),
+            ('api/admin-dashboard.py', '_prepare_agent_document_package_signing'),
+        })
 
     def test_operator_control_is_owner_scoped_and_disabled_until_status_check(self):
         html = (ROOT / 'index.html').read_text()

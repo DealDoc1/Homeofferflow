@@ -52,6 +52,22 @@ class SignWellStatusOwnershipTests(unittest.TestCase):
         self.assertIn("&agent_user_id=eq.${encodeURIComponent(user.id)}", update)
         self.assertIn("function safeSellerDisclosureStatus", SOURCE)
 
+    def test_custom_document_package_refresh_and_download_are_scoped_to_the_preparing_agent(self):
+        start = SOURCE.index("async function getCustomDocumentPackageForUser")
+        end = SOURCE.index("function disclosurePropertyMatches", start)
+        lookup = SOURCE[start:end]
+        self.assertIn("agent_user_id=eq.${encodeURIComponent(user.id)}", lookup)
+        self.assertIn("select=id,agent_user_id,signwell_document_id,status,signwell_status", lookup)
+        self.assertNotIn("select=*", lookup)
+        start = SOURCE.index("async function updateCustomDocumentPackageStatus")
+        end = SOURCE.index("module.exports", start)
+        update = SOURCE[start:end]
+        self.assertIn("&agent_user_id=eq.${encodeURIComponent(user.id)}", update)
+        self.assertIn("signatureRefreshGuard(packet, packageStatus)", update)
+        self.assertIn("confirmSignatureRefresh(updateRows, packet)", update)
+        self.assertIn("const filename = isSellerDisclosure ?", SOURCE)
+        self.assertIn("homeofferflow-completed-custom-document-package.pdf", SOURCE)
+
     def test_completed_pdf_download_requires_an_owner_scoped_completed_packet(self):
         self.assertIn("async function getCompletedSignWellPdf", SOURCE)
         self.assertIn("/completed_pdf?audit_page=true&file_format=pdf", SOURCE)

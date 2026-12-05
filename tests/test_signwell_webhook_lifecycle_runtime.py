@@ -24,6 +24,7 @@ class WebhookLifecycleRuntimeTests(unittest.TestCase):
             'hof_offers': {'status': 'Generated', 'signwell_status': None},
             'hof_standalone_agreements': {'status': 'draft', 'signwell_status': None},
             'hof_seller_disclosure_drafts': {'status': 'draft', 'signwell_status': None},
+            'hof_custom_document_packages': {'status': 'draft', 'signwell_status': None},
         }
         self.requests = []
         self.responses = []

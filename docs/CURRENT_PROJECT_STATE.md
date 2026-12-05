@@ -1,3 +1,107 @@
+# Custom package production-base candidate — December 4, 2026
+
+## Full candidate verification and schema gate — December 4, 2026
+
+After 318a3b97, the assembled package candidate passes 3,476 full-regression
+tests (29 skips), release preflight and 70 isolated PostgreSQL assertions.
+The first run caught a real package-asset insertion into the embedded offer-
+print template; placement is corrected at the actual page end and a DOM-parser
+regression protects it. An obsolete QA-only composer boundary now permits only
+the two owned package helpers plus fixed QA. Full regression was repeated after
+that material script fix; final desktop/mobile fixture runs also pass.
+The deployment schema check now requires exact package schema/ACL equivalence
+through a private read-only RPC, added by CLI-generated migration
+20261205021444_custom_document_package_schema_snapshot.sql. Original package
+migration stays intact. Live read-only catalog confirms table AND RPC absent;
+apply both only as part of coordinated release. Exact-head CI, actual provider
+completion, fresh cost/deployment checks and canonical verification remain.
+No hosted mutation, real send or deployment. See
+`docs/release-evidence/custom-package-release-verification-2026-12-04.md`.
+
+## Catalog workflow reconciliation checkpoint — December 4, 2026
+
+After 1c89c63a, TXR-1101/TXR-1102 listing workflows and TREC-55-1/TREC-61-0
+disclosures are accurately marked ready but separate_only. Library actions open
+their existing workflows without losing unsaved package choices. They cannot
+be selected into the current standalone-agreement package adapter. Missing
+openers preserve the screen and explain recovery. Broader combined listing/
+disclosure packages remain unfinished roadmap work, not completed by this fix.
+208 focused Python tests, 43 interaction tests and both offline browser runs
+pass; final mobile/desktop controls visually reviewed. No hosted mutation,
+real send or deployment. See
+`docs/release-evidence/custom-package-catalog-workflows-2026-12-04.md`.
+Next: assembled candidate release checks and coordinated schema/provider gates.
+
+## Reviewed-send confirmation checkpoint — December 4, 2026
+
+After 7e8a0284, package preview returns packageFingerprint and the unreleased
+send API requires confirmedPackageFingerprint. A shared server context binds
+review and delivery; changed content or signers is refused before delivery,
+while delivery bookkeeping does not invalidate retries. The dashboard clears
+stale confirmation, hides Send after 409 and preserves forms for fresh review.
+207 focused Python tests, 41 interaction tests and both offline browser journeys
+pass. The mobile changed-review screen is visually checked. No PDF change,
+hosted write, real provider send or deployment. See
+`docs/release-evidence/custom-package-reviewed-send-2026-12-04.md`.
+Catalog reconciliation and coordinated schema/full release/provider gates remain.
+
+## Package dashboard integration checkpoint — December 4, 2026
+
+After 9d5c95e7, the production-base dashboard includes the custom package entry,
+versioned UI asset/CSS, three scoped form-name handoffs and account cleanup.
+Worker v249 replaces v248. Current review/status hides stale recent rows.
+38 focused Python checks, 41 package runtime tests and two worker tests pass.
+Offline desktop/mobile browser journeys pass across all four libraries and a
+buyer save/retry/reopen/review/fictional-send/status/download flow. All requests
+are intercepted; no user profile or external service is accessed. Final mobile
+and desktop screenshots visually reviewed. Private artifacts remain outside Git.
+Before release, reconcile historical catalog seller-listing/disclosure package
+availability, then schema/readiness/full suite/CI/cost/provider verification.
+No deployment, real send or charge. See
+`docs/release-evidence/custom-package-dashboard-integration-2026-12-04.md`.
+
+## Tracked package delivery/status checkpoint — December 4, 2026
+
+After d69001b7, package dispatch now uses the established tracked coordinator
+with owner/version/time guards and direct private journal storage. Package
+status refresh, signed PDF access and terminal-safe webhooks are locally
+integrated. Form terms and rendering inputs now contribute stable content
+digests, preventing changed compensation/notice terms from reusing an older
+request. Readiness is restored from existing provider flags in this candidate.
+189 focused tests pass with zero skips, including native status compatibility,
+uncertainty/concurrency recovery and actual-source composition. Current main
+re-read unchanged at a8e28221. No hosted writes, sends or deployment occurred.
+Dashboard/prefill integration and coordinated schema/release/provider verification
+remain; original launch 2 is incomplete. See
+`docs/release-evidence/custom-package-tracked-delivery-2026-12-04.md`.
+
+## PDF composition and preview checkpoint — December 4, 2026
+
+After 96b7380b, the production-base package candidate includes source-bound
+composition and authenticated signer preview. The package path explicitly opts
+into appended notice/IABS rendering; existing renderer defaults are preserved.
+Actual-source testing found and fixed a dropped notice signing-mode flag that
+could print client names in signature areas. All four actual-source cases pass
+page-stream/map comparisons, 112 focused tests pass with zero skips, and ten
+signature/continuation pages are visually reviewed. Private specimens remain
+outside Git. No provider request, hosted mutation or deployment occurred.
+Tracked dispatch/status/download integration and dashboard activation remain;
+this is not another completed launch. See
+`docs/release-evidence/custom-package-composition-preview-2026-12-04.md`.
+
+This checkout is `custom-package-drafts-2026-12-04`, branch
+`codex/custom-package-drafts-dec4`, production-equivalent base c0fa70d0959b
+(tree 84b6da98, released main a8e28221). The previous lease-release context
+below is historical and does not identify this checkout.
+
+Draft foundation 4fde4cf9 and the subsequent catalog/prepared-form matching
+checkpoint are locally implemented. 76 focused tests pass. Combined sending
+is unavailable until preview/dispatch and dashboard integration are assembled;
+no customer launch, database activation or deployment is claimed. See
+`docs/release-evidence/custom-package-draft-foundation-2026-12-04.md` and
+`docs/release-evidence/custom-package-preparation-api-2026-12-04.md`.
+The authoritative broad roadmap remains in the historical roadmap workspace.
+
 # HomeOfferFlow current lease release state
 
 November 28, 2026. This checkout is the isolated release candidate, not the
