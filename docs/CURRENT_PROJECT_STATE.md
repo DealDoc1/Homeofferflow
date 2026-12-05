@@ -1,5 +1,17 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Package completion-control foundation — December 4, 2026
+
+Independent local branch codex/package-completion-controls-dec4 starts from the
+CI-verified f73c2ea1 candidate. Its envelope retains source-specific checkbox and
+conditional requirements, rejects cross-document/signer references and duplicate
+identifiers, and binds nonempty controls to tracked request identity. Existing
+listing validation is shared; its output and empty-control package payloads match
+the prior revision. 102 focused tests pass (two optional private-source tests
+skipped). No changed PDF pages/UI or live requests. Listing adapters and combined
+catalog enablement remain unfinished; PR1497 stays unchanged. See
+docs/release-evidence/package-completion-controls-2026-12-04.md.
+
 ## Full candidate verification and schema gate — December 4, 2026
 
 After 318a3b97, the assembled package candidate passes 3,476 full-regression

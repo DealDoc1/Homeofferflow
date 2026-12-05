@@ -67,8 +67,8 @@ class AgentDocumentPackageRuleTests(unittest.TestCase):
     def test_multifile_envelope_rejects_bad_renderings_repeated_codes_and_non_server_mode(self):
         signer = [{"id": "1", "name": "Client One", "email": "client@example.com"}]
         docs = [
-            {"form_code": "TXR-1507", "pdf_bytes": b"%PDF-one", "fields": [{"recipient_id": "1"}]},
-            {"form_code": "TXR-1506", "pdf_bytes": b"%PDF-two", "fields": [{"recipient_id": "1"}]},
+            {"form_code": "TXR-1507", "pdf_bytes": b"%PDF-one", "fields": [{"api_id": "first", "recipient_id": "1"}]},
+            {"form_code": "TXR-1506", "pdf_bytes": b"%PDF-two", "fields": [{"api_id": "second", "recipient_id": "1"}]},
         ]
         with self.assertRaisesRegex(ValueError, "could not be rendered"):
             build_multifile_envelope([docs[0], {**docs[1], "pdf_bytes": b"not-pdf"}],

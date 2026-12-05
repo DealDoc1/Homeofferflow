@@ -12,6 +12,9 @@ import uuid
 import base64
 import hashlib
 import json
+import re
+
+from lib.signwell_completion_controls import namespace_completion_controls
 
 
 MIN_PACKAGE_DOCUMENTS = 1
@@ -251,6 +254,10 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
     files = []
     field_groups = []
     revisions = []
+    checkbox_groups = []
+    conditional_rules = []
+    field_ids = set()
+    group_names = set()
     for item in documents:
         if not isinstance(item, dict):
             raise ValueError("One of the prepared documents is unavailable.")
@@ -263,6 +270,25 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
             raise ValueError("A prepared document could not be rendered as a PDF.")
         if not isinstance(fields, list) or not fields or any(not isinstance(field, dict) for field in fields):
             raise ValueError("A prepared document has an incomplete source-specific signing map.")
+        local_ids = [field.get("api_id") for field in fields]
+        if (any(not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,180}", value)
+                for value in local_ids)
+                or len(set(local_ids)) != len(local_ids) or field_ids.intersection(local_ids)):
+            raise ValueError("Each signing field needs a unique identifier across this package.")
+        field_ids.update(local_ids)
+        recipient_ids = {str(field.get("recipient_id") or "") for field in fields}
+        groups, rules = namespace_completion_controls(
+            [fields], item.get("checkbox_groups", []), item.get("conditional_rules", []),
+            {value: value for value in recipient_ids}, recipient_ids,
+        )
+        names = {group["group_name"] for group in groups}
+        if group_names.intersection(names):
+            raise ValueError("Each checkbox requirement needs a unique name across this package.")
+        group_names.update(names)
+        checkbox_groups.extend(groups)
+        conditional_rules.extend(rules)
+        if len(conditional_rules) > 10:
+            raise ValueError("This package exceeds the signing service’s conditional-rule limit.")
         codes.append(code)
         label = code.replace("-", "_")
         files.append({"name": f"HomeOfferFlow_{label}.pdf", "file_base64": base64.b64encode(content).decode("ascii")})
@@ -272,7 +298,7 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
     recipients, fields_by_file = combine_signing_plan(recipient_groups, field_groups)
     if not isinstance(test_mode, bool):
         raise ValueError("The signing environment must be selected by the server.")
-    return {
+    payload = {
         "test_mode": test_mode,
         "draft": True,
         "reminders": True,
@@ -298,3 +324,17 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
             "test_mode": str(test_mode).lower(),
         },
     }
+    # Omit empty controls: the provider rejects an empty checkbox_groups key.
+    # Bind nonempty controls in existing tracked-delivery metadata without
+    # changing fingerprints for previously supported packages with no controls.
+    controls = {}
+    if checkbox_groups:
+        controls["checkbox_groups"] = checkbox_groups
+    if conditional_rules:
+        controls["conditional_rules"] = conditional_rules
+    if controls:
+        payload.update(controls)
+        payload["metadata"]["completion_controls_sha256"] = hashlib.sha256(
+            json.dumps(controls, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest()
+    return payload
