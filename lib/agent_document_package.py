@@ -26,6 +26,7 @@ BUYER_SELLER_FORMS = frozenset({
 })
 SELLER_ONLY_FORMS = frozenset({"TREC-62-0"})
 BUYER_ONLY_FORMS = frozenset({"TREC-38-8"})
+LISTING_FORMS = frozenset({"TXR-1101", "TXR-1102"})
 CLIENT_FORMS = frozenset({"TXR-1501", "TXR-1506", "TXR-1507", "TXR-1508"})
 
 
@@ -55,6 +56,13 @@ def prepared_document_codes(draft):
     code = draft.get("form_code")
     codes = [code]
     data = draft.get("agreement_data") or {}
+    if code in LISTING_FORMS:
+        addenda = data.get("addenda", [])
+        if not isinstance(addenda, list) or any(not isinstance(value, str) for value in addenda):
+            raise ValueError("Review the listing’s related-document checklist before adding it.")
+        if "A" in addenda:
+            codes.append("IABS")
+        return codes
     package = data.get("document_package")
     if package is None:
         return codes
@@ -128,7 +136,7 @@ def _party_group(draft):
         return "seller", _validated_names(draft), ()
     if form_code in BUYER_ONLY_FORMS:
         return "buyer", _validated_names(draft), ()
-    if form_code in CLIENT_FORMS:
+    if form_code in CLIENT_FORMS | LISTING_FORMS:
         return "client", _validated_names(draft), ()
     raise ValueError(f"{form_code or 'A selected document'} is not available in a custom package.")
 
@@ -170,7 +178,9 @@ def validate_draft_set(drafts, requested_ids, *, sendable_form_codes, minimum_do
         raise ValueError("One or more selected documents are not available for signature.")
     if "TXR-1501" in codes and "TXR-1507" in codes:
         raise ValueError("Choose one representation agreement: TXR-1501 or TXR-1507.")
-    if "TXR-1508" in codes and ("TXR-1501" in codes or "TXR-1507" in codes):
+    if len(set(codes) & ({"TXR-1501", "TXR-1507"} | LISTING_FORMS)) > 1:
+        raise ValueError("Choose one representation or listing agreement per package.")
+    if "TXR-1508" in codes and (set(codes) & ({"TXR-1501", "TXR-1507"} | LISTING_FORMS)):
         raise ValueError("An unrepresented showing form cannot be combined with a representation agreement.")
     groups = {_party_group(item) for item in ordered}
     if len(groups) != 1:

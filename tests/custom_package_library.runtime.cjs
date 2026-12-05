@@ -74,7 +74,7 @@ test('IABS is selectable as an information-only appendix after profile setup', (
 });
 
 test('released standalone workflows are reachable separately without promising package support', () => {
-  for (const code of ['TXR-1101', 'TXR-1102', 'TREC-55-1', 'TREC-61-0']) {
+  for (const code of ['TREC-55-1', 'TREC-61-0']) {
     const status = context.packageDocumentEligibility({
       code, availability: 'ready', package_mode: 'separate_only', transactions: ['seller'], requires: [],
     }, 'seller', 'available');

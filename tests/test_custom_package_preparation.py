@@ -145,7 +145,7 @@ class CustomPackagePreparationTests(unittest.TestCase):
     def test_invalid_api_selection_returns_a_clear_client_error(self):
         code, result = self.request({
             "action": "validate_agent_document_package_selection",
-            "transaction": "seller", "documents": ["TXR-1101"],
+            "transaction": "seller", "documents": ["TREC-55-1"],
         }, {"id": "agent-id"})
         self.assertEqual(code, 400)
         self.assertIn("separate workflow", result["error"])

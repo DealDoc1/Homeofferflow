@@ -1,5 +1,21 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Seller and lease listing package integration — December 4, 2026
+
+On the 2a17326e foundation, custom packages now accept saved TXR-1101/TXR-1102
+listings with consumer notice and owner/version-checked IABS. Existing assembled
+PDF/maps/controls and broker/associate plans are preserved. Review clearly lists
+included documents, pending separate work and remaining delivery steps. Seller/
+lease starters and name-only new-interview prefill are local, worker v250.
+Final full suite passes 3,490 tests (21 skips), with original blank listing and
+buyer sources supplied. Real-source API comparisons preserve every page stream
+and field across ordinary/single-broker/long-Unicode cases. 88 Node checks and
+both offline phone/desktop journeys pass; listing reviews visually inspected.
+No live send, schema change, push or deployment. PR1497 remains the older CI
+candidate. Disclosure adapters, source-draft reuse audit and release/provider/
+coordinated-schema/CI/cost/canonical gates remain. See
+docs/release-evidence/custom-package-listing-integration-2026-12-04.md.
+
 ## Package completion-control foundation — December 4, 2026
 
 Independent local branch codex/package-completion-controls-dec4 starts from the

@@ -56,7 +56,7 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
 
     def test_selection_rejects_inactive_forms_wrong_transaction_duplicates_and_invalid_size(self):
         cases = [
-            (["TXR-1101"], "seller", "separate workflow"),
+            (["TXR-1101"], "buyer", "does not match"),
             (["TREC-39-11"], "seller", "not available"),
             (["TXR-1507"], "seller", "does not match"),
             (["TREC-61-0"], "seller", "separate workflow"),
@@ -97,10 +97,15 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
                 catalog.validate_draft("buyer", ["TXR-1507"], info)
 
 
+    def test_listing_notice_iabs_packets_are_selectable_for_sellers_and_landlords(self):
+        for code, transaction in [('TXR-1101', 'seller'), ('TXR-1102', 'landlord')]:
+            with self.subTest(code=code):
+                result = catalog.validate_selection([code, 'TXR-1506', 'IABS'], transaction)
+                self.assertEqual(result['documents'], [code, 'TXR-1506', 'IABS'])
+
     def test_standalone_catalog_entries_keep_their_real_workflow_but_cannot_create_dead_end_packages(self):
         items = {item['code']: item for item in catalog.public_catalog()['documents']}
-        for code, transaction in [('TXR-1101', 'seller'), ('TXR-1102', 'landlord'),
-                                  ('TREC-55-1', 'seller'), ('TREC-61-0', 'seller')]:
+        for code, transaction in [('TREC-55-1', 'seller'), ('TREC-61-0', 'seller')]:
             with self.subTest(code=code):
                 self.assertEqual(items[code]['availability'], 'ready')
                 self.assertEqual(items[code]['package_mode'], 'separate_only')

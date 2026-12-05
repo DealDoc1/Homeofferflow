@@ -35,8 +35,8 @@ DOCUMENTS = (
     {"code": "TREC-62-0", "name": "Seller Notice of Removal of Backup-Contract Contingency", "group": "purchase_notice", "transactions": ("buyer", "seller"), "availability": "ready", "package_mode": "separate_workflow", "signers": ("seller",)},
     {"code": "TREC-38-8", "name": "Buyer’s Notice of Termination of Contract", "group": "purchase_notice", "transactions": ("buyer", "seller"), "availability": "ready", "package_mode": "separate_workflow", "signers": ("buyer",)},
     {"code": "TREC-39-11", "name": "Amendment to Contract", "group": "purchase_notice", "transactions": ("buyer", "seller"), "availability": "release_candidate", "package_mode": "unavailable", "signers": ("buyer", "seller")},
-    {"code": "TXR-1101", "name": "Residential Listing Agreement — Exclusive Right to Sell", "group": "listing_representation", "transactions": ("seller",), "availability": "ready", "package_mode": "separate_only", "signers": ()},
-    {"code": "TXR-1102", "name": "Residential Listing Agreement — Exclusive Right to Lease", "group": "listing_representation", "transactions": ("landlord",), "availability": "ready", "package_mode": "separate_only", "signers": ()},
+    {"code": "TXR-1101", "name": "Residential Listing Agreement — Exclusive Right to Sell", "group": "listing_representation", "transactions": ("seller",), "availability": "ready", "package_mode": "separate_workflow", "signers": ("client", "agent_or_broker")},
+    {"code": "TXR-1102", "name": "Residential Listing Agreement — Exclusive Right to Lease", "group": "listing_representation", "transactions": ("landlord",), "availability": "ready", "package_mode": "separate_workflow", "signers": ("client", "agent_or_broker")},
     {"code": "TXR-1406", "name": "Seller’s Disclosure Notice", "group": "seller_disclosure", "transactions": ("seller",), "availability": "source_only", "package_mode": "unavailable", "signers": ()},
     {"code": "TXR-1418", "name": "Update to Seller’s Disclosure Notice", "group": "seller_disclosure", "transactions": ("seller",), "availability": "source_only", "package_mode": "unavailable", "signers": ()},
     {"code": "IABS", "name": "Information About Brokerage Services", "group": "agent_information", "transactions": ("buyer", "seller", "tenant", "landlord"), "availability": "agent_profile", "package_mode": "informational_appendix", "signers": ()},
@@ -92,7 +92,7 @@ def validate_selection(codes, transaction):
         selected.append(item)
     if "IABS" in codes and not any(item["availability"] == "ready" for item in selected):
         raise ValueError("Choose at least one document for client signatures before adding your IABS.")
-    representation = [item for item in selected if item["group"] == "representation"]
+    representation = [item for item in selected if item["group"] in {"representation", "listing_representation"}]
     if len(representation) > 1:
         raise ValueError("Choose either the short or long representation agreement.")
     if sum(item["code"] != "IABS" for item in selected) > MAX_PACKAGE_DOCUMENTS:

@@ -146,9 +146,9 @@ class CustomDocumentPackageUiTests(unittest.TestCase):
         self.assertIn("@media(max-width:600px)", HTML)
         self.assertIn("max-height:min(60dvh,36rem)", HTML)
         self.assertIn("hof-custom-package-search", HTML)
-        self.assertIn("agent-custom-document-package.js?v=20261204-package-workflow", HTML)
+        self.assertIn("agent-custom-document-package.js?v=20261204-listing-package", HTML)
         self.assertRegex(WORKER, r"homeofferflow-shell-v\d+")
-        self.assertIn("/assets/agent-custom-document-package.js?v=20261204-package-workflow", WORKER)
+        self.assertIn("/assets/agent-custom-document-package.js?v=20261204-listing-package", WORKER)
 
     def test_saved_untracked_draft_can_edit_client_details(self):
         self.assertIn("packageId && packageStatus === 'draft' && !packageDeliveryTracked", SCRIPT)
@@ -177,7 +177,7 @@ class CustomDocumentPackageUiTests(unittest.TestCase):
         self.assertIn("hofSetCustomPackageClientPrefill", SCRIPT)
         self.assertIn("hofApplyCustomPackageClientNames?.(modal, FORM_CODE, ['clientOne', 'clientTwo'])", HTML)
         self.assertIn("hofApplyCustomPackageClientNames?.(modal, FORM_CODE, ['consumerOne', 'consumerTwo'])", HTML)
-        self.assertIn("['TXR-1501', 'TXR-1506', 'TXR-1507']", SCRIPT)
+        self.assertIn("['TXR-1501', 'TXR-1506', 'TXR-1507', 'TXR-1101', 'TXR-1102']", SCRIPT)
         self.assertNotIn("localStorage.setItem", SCRIPT)
 
     def test_client_contact_validation_precedes_private_draft_save(self):

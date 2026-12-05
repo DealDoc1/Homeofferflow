@@ -811,12 +811,36 @@ async def _prepare_agent_document_package_signing(user, package_id, agreement_id
     content_fingerprints = []
     for agreement in agreements:
         form_code = str(agreement.get("form_code") or "")
-        recipients = await _standalone_signing_recipients(user, agreement, client_emails)
+        if form_code in TXR_LISTING_FORM_CODES:
+            validator = _txr1101_stored_answers if form_code == TXR_1101_FORM_CODE else _txr1102_stored_answers
+            answers = validator(agreement.get("agreement_data") or {}, agreement.get("client_names") or [])
+            if form_code == TXR_1101_FORM_CODE and answers.get("foreign_person") == "unanswered":
+                raise ValueError("Complete the seller’s foreign-person answer in the listing before reviewing this package.")
+        professional_context = {}
+        recipients = await _standalone_signing_recipients(
+            user, agreement, client_emails, professional_context=professional_context)
         render_context = {}
         rendered = await _render_owned_representation_agreement(
-            user, agreement, for_signing=True, fingerprint_context=render_context, include_package=True
+            user, agreement, for_signing=True, fingerprint_context=render_context,
+            professional_context=professional_context or None, include_package=True
         )
-        fields = agreement.pop("_hof_combined_signwell_fields", None)
+        fields = (render_context.get("listing_packet_fields") if form_code in TXR_LISTING_FORM_CODES
+                  else agreement.pop("_hof_combined_signwell_fields", None))
+        if form_code in TXR_LISTING_FORM_CODES and fields is None:
+            raise ValueError("The listing packet could not be confirmed. Reopen its review before sending.")
+        if form_code in TXR_LISTING_FORM_CODES:
+            manifest = render_context["listing_packet"]
+            agreement["_hof_package_listing_review"] = {
+                "included": [row["label"] for row in manifest["included"]],
+                "pending": [row["label"] for row in manifest["pending"]],
+                "otherDocuments": manifest.get("other_documents") or "",
+                "remainingActions": list(dict.fromkeys(action for row in manifest["included"]
+                                                      for action in row.get("remaining_actions", []))),
+            }
+            if any(row.get("code") == "C" for row in manifest["included"]):
+                agreement["_hof_package_listing_review"]["remainingActions"].append(
+                    "Lead pamphlet and report delivery remain separate from this signing packet.")
+            agreement["_hof_package_listing_manifest"] = manifest
         if fields is None:
             fields = _txr_signwell_fields(
                 form_code,
@@ -829,6 +853,9 @@ async def _prepare_agent_document_package_signing(user, package_id, agreement_id
             "source_revision": agreement.get("source_revision"),
             "pdf_bytes": rendered,
             "fields": fields[0] if isinstance(fields, list) and len(fields) == 1 else None,
+            **({"checkbox_groups": render_context.get("listing_packet_checkbox_groups", []),
+                "conditional_rules": render_context.get("listing_packet_conditional_rules", [])}
+               if form_code in TXR_LISTING_FORM_CODES else {}),
         })
         recipient_groups.append(recipients)
         content_fingerprints.append(agent_document_package.document_content_fingerprint(agreement, render_context))
@@ -843,7 +870,15 @@ async def _prepare_agent_document_package_signing(user, package_id, agreement_id
         if not iabs_snapshot.get("id") or not iabs_snapshot.get("updatedAt"):
             raise ValueError("The saved IABS selection is incomplete. Edit the package and save it again.")
         bundled_iabs = [row for row in agreements if "IABS" in agent_document_package.prepared_document_codes(row)]
-        if bundled_iabs:
+        if bundled_iabs and bundled_iabs[0].get("form_code") in TXR_LISTING_FORM_CODES:
+            iabs_pdf, _ = await _agent_iabs_profile_pdf(
+                user, expected_id=iabs_snapshot["id"], expected_updated_at=iabs_snapshot["updatedAt"])
+            iabs_hash = hashlib.sha256(iabs_pdf).hexdigest()
+            included = (bundled_iabs[0].get("_hof_package_listing_manifest") or {}).get("included", [])
+            if not any(row.get("code") == "A" and row.get("content_fingerprint") == iabs_hash for row in included):
+                raise ValueError("The listing’s IABS differs from this package. Review the saved IABS and listing again.")
+            information_document_hashes["IABS"] = iabs_hash
+        elif bundled_iabs:
             saved = bundled_iabs[0]["agreement_data"]["document_package"]
             if (saved.get("iabs_profile_document_id") != iabs_snapshot["id"]
                     or saved.get("iabs_profile_updated_at") != iabs_snapshot["updatedAt"]):
@@ -906,7 +941,9 @@ async def _preview_agent_document_package_signing(user, package_id, agreement_id
             _agent_document_package_signing_context(user, normalized_package_id, package, agreements, payload)),
         "documents": [
             {"formCode": code, "fileName": item["name"], "fieldCount": len(fields),
-             "documentCodes": agent_document_package.prepared_document_codes(agreement)}
+             "documentCodes": agent_document_package.prepared_document_codes(agreement),
+             **({"listingPacket": agreement["_hof_package_listing_review"]}
+                if agreement.get("_hof_package_listing_review") else {})}
             for code, item, fields, agreement in zip(payload["metadata"]["form_codes"], payload["files"], payload["fields"], agreements)
         ],
         "informationDocuments": payload["metadata"].get("information_document_codes", []),

@@ -28,7 +28,17 @@
     'TREC-38-8': ['hofOpenTrec388Draft', 'relationships'], 'TREC-39-11': ['hofOpenTrec3911Draft', 'relationships'],
     'TREC-55-1': ['openSellerDisclosureDraftWorkspace', 'seller'], 'TREC-61-0': ['openSellerDisclosureDraftWorkspace', 'seller'],
   };
-  const prefillableFormCodes = new Set(['TXR-1501', 'TXR-1506', 'TXR-1507']);
+  const prefillableFormCodes = new Set(['TXR-1501', 'TXR-1506', 'TXR-1507', 'TXR-1101', 'TXR-1102']);
+  function listingPackageReview(item) {
+    const packet = item?.listingPacket;
+    if (!packet) return '';
+    const section = (title, rows) => Array.isArray(rows) && rows.length
+      ? `<p><strong>${esc(title)}</strong></p><ul>${rows.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : '';
+    return section('Included with this listing', packet.included)
+      + section('Not included; prepare separately', packet.pending)
+      + (packet.otherDocuments ? `<p><strong>Other documents to prepare separately:</strong> ${esc(packet.otherDocuments)}</p>` : '')
+      + section('Remaining delivery steps', packet.remainingActions);
+  }
   function preparedCandidateCodes(item) {
     return Array.isArray(item?.documentCodes) ? item.documentCodes : [item?.formCode];
   }
@@ -908,7 +918,7 @@
             : '<p>Signature sending is not enabled right now. Your package remains saved for review.</p>';
           const infoNote = (preview.informationDocuments || []).includes('IABS')
             ? '<p>Your saved IABS is included once as information-only pages. It has no signature fields.</p>' : '';
-          previewDetails.innerHTML = `<strong>Signer review</strong><ul>${preview.documents.map(item => `<li>${preparedCandidateCodes(item).filter(code => code !== 'IABS').map(code => esc(selectedForms.find(form => form.code === code)?.name || code)).join(' + ')} · ${item.fieldCount} signing fields</li>`).join('')}</ul>${infoNote}${sendingNote}<ul>${preview.recipients.map(item => `<li>${esc(item.name)} · ${esc(item.email)}</li>`).join('')}</ul><p>Saved packets keep their included documents together. Each file uses its current approved sources.</p>`;
+          previewDetails.innerHTML = `<strong>Signer review</strong><ul>${preview.documents.map(item => `<li>${preparedCandidateCodes(item).filter(code => code !== 'IABS').map(code => esc(selectedForms.find(form => form.code === code)?.name || code)).join(' + ')} · ${item.fieldCount} signing fields${listingPackageReview(item)}</li>`).join('')}</ul>${infoNote}${sendingNote}<ul>${preview.recipients.map(item => `<li>${esc(item.name)} · ${esc(item.email)}</li>`).join('')}</ul><p>Saved packets keep their included documents together. Each file uses its current approved sources.</p>`;
           confirmedPackageFingerprint = preview.packageFingerprint;
           previewDetails.hidden = false;
           sendButton.hidden = !preview.combinedSigningAvailable; sendButton.disabled = !preview.combinedSigningAvailable;
@@ -1066,20 +1076,20 @@
         if (item?.package_mode === 'separate_only') openForm(modal, transaction, item, null, null);
       }));
       let buyerStarter;
-      if (transaction === 'buyer' && !savedId && !preselected.length) {
+      if (['buyer', 'seller', 'landlord'].includes(transaction) && !savedId && !preselected.length) {
         const notice = items.find(item => item.code === 'TXR-1506');
         const canSelect = item => packageDocumentEligibility(item, transaction, iabsProfileStatus).enabled;
         const representationForms = items.filter(item =>
-          ['TXR-1501', 'TXR-1507'].includes(item.code) && canSelect(item));
+          (transaction === 'buyer' ? ['TXR-1501', 'TXR-1507'] : transaction === 'seller' ? ['TXR-1101'] : ['TXR-1102']).includes(item.code) && canSelect(item));
         if (canSelect(notice) && representationForms.length) {
           const starter = buyerStarter = document.createElement('fieldset');
           starter.className = 'hof-agreement-wide';
-          starter.innerHTML = '<legend>Start a buyer representation package</legend><p>Choose the agreement that fits your engagement. We’ll also select the consumer notice and your saved IABS if available.</p>';
+          starter.innerHTML = `<legend>Start a ${transaction === 'buyer' ? 'buyer representation' : transaction === 'seller' ? 'seller listing' : 'lease listing'} package</legend><p>We’ll select the agreement, consumer notice, and your saved IABS if available. Review the documents and complete the agreement terms.</p>`;
           for (const form of representationForms) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn-secondary';
-            button.textContent = form.code === 'TXR-1507' ? 'Start with short form' : 'Start with long form';
+            button.textContent = form.code === 'TXR-1507' ? 'Start with short form' : form.code === 'TXR-1501' ? 'Start with long form' : transaction === 'seller' ? 'Start seller packet' : 'Start lease listing packet';
             button.addEventListener('click', () => {
               const codes = [form.code, notice.code];
               const iabs = items.find(item => item.code === 'IABS');
@@ -1087,8 +1097,8 @@
               renderSelection(codes);
               continueButton.focus();
               status.textContent = codes.includes('IABS')
-                ? 'Buyer agreement, consumer notice, and saved IABS selected. Review your choices below.'
-                : 'Buyer agreement and consumer notice selected. Your saved IABS is unavailable. Review your choices below.';
+                ? 'Agreement, consumer notice, and saved IABS selected. Review your choices below.'
+                : 'Agreement and consumer notice selected. Your saved IABS is unavailable. Review your choices below.';
             });
             starter.appendChild(button);
           }

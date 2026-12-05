@@ -39,8 +39,8 @@ async function runViewport(viewport) {
   let sendAttempts = 0;
   let reviewToken = 'a'.repeat(64);
   const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
-  const candidates = () => ids.map((id, i) => ({ id, formCode: ['TXR-1507', 'TXR-1506'][i],
-    documentCodes: [['TXR-1507'], ['TXR-1506']][i], clientNames: draft.clientInfo.parties.map(p => p.name),
+  const candidates = () => ids.map((id, i) => ({ id, formCode: [draft.documents.find(code => !['IABS', 'TXR-1506'].includes(code)), 'TXR-1506'][i],
+    documentCodes: [[draft.documents.find(code => !['IABS', 'TXR-1506'].includes(code))], ['TXR-1506']][i], clientNames: draft.clientInfo.parties.map(p => p.name),
     status: 'draft', updatedAt: '2026-12-04T12:00:00Z' }));
   await page.route('**/*', async route => {
     const request = route.request();
@@ -59,7 +59,7 @@ async function runViewport(viewport) {
       else if (action === 'save_agent_document_package_draft') {
         saves.push(body);
         if (saves.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional uncertain-save test.' } });
-        assert.equal(body.clientRequestId, saves[0].clientRequestId, 'Retry must reuse its create attempt.');
+        if (saves.length === 2) assert.equal(body.clientRequestId, saves[0].clientRequestId, 'Retry must reuse its create attempt.');
         draft = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', transaction: body.transaction,
           documents: body.documents, clientInfo: body.clientInfo, version: 1, status: 'draft',
           saved: true, sent: false, deliveryTracked: false };
@@ -69,7 +69,7 @@ async function runViewport(viewport) {
       else if (action === 'validate_agent_document_package_agreements') result = { package: {
         packageId: draft.id, compatible: true, agreements: candidates(), combinedSigningAvailable: true, sent: false } };
       else if (action === 'preview_agent_document_package_signing') result = { preview: {
-        packageId: draft.id, packageFingerprint: reviewToken, documents: candidates().map(p => ({ ...p, fieldCount: 10 })),
+        packageId: draft.id, packageFingerprint: reviewToken, documents: candidates().map(p => ({ ...p, fieldCount: 10, ...(['TXR-1101', 'TXR-1102'].includes(p.formCode) ? { listingPacket: { included: ['QA listing agreement', 'QA included lead disclosure'], pending: ['QA disclosure to prepare separately'], otherDocuments: 'QA survey', remainingActions: ['Deliver QA reports separately'] } } : {}) })),
         informationDocuments: ['IABS'], combinedSigningAvailable: true, sent: false, providerRequestCreated: false,
         recipients: [...draft.clientInfo.parties, { name: 'QA Associate', email: 'qa-agent@example.test' }] } };
       else if (action === 'send_agent_document_package') {
@@ -120,8 +120,7 @@ async function runViewport(viewport) {
     assert.ok(metrics.width <= metrics.viewport);
     assert.notEqual(metrics.color, metrics.background);
     await snapshot(`${transaction}-library`);
-    const separateCodes = transaction === 'seller' ? ['TXR-1101', 'TREC-55-1']
-      : transaction === 'landlord' ? ['TXR-1102'] : [];
+    const separateCodes = transaction === 'seller' ? ['TREC-55-1'] : [];
     for (const code of separateCodes) {
       await page.locator('input[value="TXR-1506"]').check();
       assert.equal(await page.locator(`input[value="${code}"]`).isDisabled(), true);
@@ -185,9 +184,38 @@ async function runViewport(viewport) {
   await page.evaluate(() => window.hofClearCustomDocumentPackage());
   assert.equal(await page.locator('#hofCustomDocumentPackage').count(), 0);
   assert.deepEqual(errors, []);
+  for (const transaction of ['seller', 'landlord']) {
+    draft = null;
+    await page.locator('#packageEntry').click();
+    await page.locator(`[data-package-transaction="${transaction}"]`).click();
+    await page.getByRole('button', { name: transaction === 'seller' ? 'Start seller packet' : 'Start lease listing packet', exact: true }).click();
+    await page.locator('#hofCustomPackageContinue').click();
+    await page.locator('[name="clientName"]').fill('QA Listing Client');
+    await page.locator('[name="clientEmail"]').fill('qa-listing@example.test');
+    await page.locator('#hofCustomPackageContinue').click();
+    await page.locator('[data-candidate-index="0"]').check();
+    await page.locator('[data-candidate-index="1"]').check();
+    await page.locator('#hofCustomPackageCheck').click();
+    await page.locator('#hofCustomPackagePreview').click();
+    await page.locator('#hofCustomPackageSend').waitFor({ state: 'visible' });
+    const review = page.locator('#hofCustomPackagePreviewDetails');
+    assert.ok((await review.textContent()).includes('QA included lead disclosure'));
+    assert.ok((await review.textContent()).includes('Not included; prepare separately'));
+    assert.ok((await review.textContent()).includes('Deliver QA reports separately'));
+    assert.equal(sends, 1, 'Listing save/check/review must not send.');
+    await review.scrollIntoViewIfNeeded();
+    await snapshot(`${transaction}-listing-review`);
+    await page.locator('#hofCustomPackageSend').scrollIntoViewIfNeeded();
+    const sendBounds = await page.locator('#hofCustomPackageSend').boundingBox();
+    assert.ok(sendBounds && sendBounds.y >= 0 && sendBounds.y + sendBounds.height <= viewport.height,
+      'Listing send must be reachable within the mobile or desktop viewport.');
+    await snapshot(`${transaction}-listing-send`);
+    await page.evaluate(() => window.hofClearCustomDocumentPackage());
+  }
+  assert.deepEqual(errors, []);
   const separateWorkflows = await page.evaluate(() => window.__qaSeparateWorkflows);
-  assert.deepEqual(separateWorkflows, ['seller_listing', 'seller_disclosure', 'lease_listing']);
-  receipt.viewports.push({ separateWorkflows, width: viewport.width, height: viewport.height, transactionLibraries: 4,
+  assert.deepEqual(separateWorkflows, ['seller_disclosure']);
+  receipt.viewports.push({ separateWorkflows, width: viewport.width, height: viewport.height, transactionLibraries: 4, listingReviews: 2,
     saveAttempts: saves.length, fictionalSends: sends, sendAttempts, staleReviewRecovered: true, reopened: true, signedDownload: true });
   await context.close();
 }
