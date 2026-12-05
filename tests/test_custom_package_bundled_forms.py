@@ -144,4 +144,3 @@ class BundledCustomPackageTests(unittest.TestCase):
                 API.signwell_delivery.request_fingerprint(payload, API._agent_document_package_signing_context(
                     {"id": "agent-7"}, package["id"], package, [row], payload))))
         self.assertEqual(delivery.await_args.args[-1]["document_codes"], ["TXR-1507", "TXR-1506", "IABS"])
-
