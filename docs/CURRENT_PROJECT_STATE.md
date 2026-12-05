@@ -1,5 +1,20 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Package dashboard integration checkpoint — December 4, 2026
+
+After 9d5c95e7, the production-base dashboard includes the custom package entry,
+versioned UI asset/CSS, three scoped form-name handoffs and account cleanup.
+Worker v249 replaces v248. Current review/status hides stale recent rows.
+38 focused Python checks, 41 package runtime tests and two worker tests pass.
+Offline desktop/mobile browser journeys pass across all four libraries and a
+buyer save/retry/reopen/review/fictional-send/status/download flow. All requests
+are intercepted; no user profile or external service is accessed. Final mobile
+and desktop screenshots visually reviewed. Private artifacts remain outside Git.
+Before release, reconcile historical catalog seller-listing/disclosure package
+availability, then schema/readiness/full suite/CI/cost/provider verification.
+No deployment, real send or charge. See
+`docs/release-evidence/custom-package-dashboard-integration-2026-12-04.md`.
+
 ## Tracked package delivery/status checkpoint — December 4, 2026
 
 After d69001b7, package dispatch now uses the established tracked coordinator

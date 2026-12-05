@@ -1,0 +1,166 @@
+// Offline browser exercise of the actual package UI and current application CSS.
+// Uses a fresh browser profile and intercepts every request; never opens accounts.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const root = path.resolve(__dirname, '../..');
+const modules = process.env.HOF_UI_QA_MODULES;
+const output = process.env.HOF_UI_QA_OUTPUT;
+assert.ok(modules && path.isAbsolute(modules), 'Supply existing local browser-test dependencies.');
+assert.ok(output && path.isAbsolute(output), 'Supply a private output directory outside repositories.');
+for (let p = output;; p = path.dirname(p)) {
+  assert.ok(!fs.existsSync(path.join(p, '.git')), 'Keep private browser artifacts outside repositories.');
+  if (p === path.dirname(p)) break;
+}
+fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+const { chromium } = require(path.join(modules, 'playwright'));
+const catalog = JSON.parse(execFileSync(process.env.HOF_UI_QA_PYTHON || 'python3', ['-c',
+  'import json; from lib.custom_document_package import public_catalog; print(json.dumps(public_catalog()))'],
+  { cwd: root, encoding: 'utf8' }));
+catalog.profileDocuments = { IABS: { status: 'available' } };
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const css = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
+const script = fs.readFileSync(path.join(root, 'assets/agent-custom-document-package.js'), 'utf8');
+const scaffold = `<html><head><style>${css}</style></head><body>
+  <main style="padding:24px"><h1>Agent workspace</h1><button class="btn-secondary" id="packageEntry"
+  onclick="window.hofOpenCustomDocumentPackage(undefined,null,this)">Custom document package</button>
+  <section id="accountPanelRelationships"></section><section id="accountPanelSeller"></section></main></body></html>`;
+const receipt = { providerRequests: 0, externalRequests: 0, viewports: [] };
+let browser;
+async function runViewport(viewport) {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', acceptDownloads: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let draft = null;
+  const saves = [];
+  let sends = 0;
+  const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
+  const candidates = () => ids.map((id, i) => ({ id, formCode: ['TXR-1507', 'TXR-1506'][i],
+    documentCodes: [['TXR-1507'], ['TXR-1506']][i], clientNames: draft.clientInfo.parties.map(p => p.name),
+    status: 'draft', updatedAt: '2026-12-04T12:00:00Z' }));
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== 'http://hof-ui.test') { receipt.externalRequests++; return route.abort(); }
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: scaffold });
+    const body = request.postDataJSON();
+    const action = body?.action;
+    let result;
+    if (url.pathname === '/api/admin-dashboard') {
+      if (action === 'get_agent_document_package_catalog') result = { catalog };
+      else if (action === 'list_agent_document_package_drafts') result = { drafts: draft ? [{ ...draft,
+        clientNames: draft.clientInfo.parties.map(p => p.name) }] : [] };
+      else if (action === 'validate_agent_document_package_selection') result = { selection: {
+        transaction: body.transaction, documents: body.documents } };
+      else if (action === 'save_agent_document_package_draft') {
+        saves.push(body);
+        if (saves.length === 1) return route.fulfill({ status: 503, json: { error: 'Fictional uncertain-save test.' } });
+        assert.equal(body.clientRequestId, saves[0].clientRequestId, 'Retry must reuse its create attempt.');
+        draft = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', transaction: body.transaction,
+          documents: body.documents, clientInfo: body.clientInfo, version: 1, status: 'draft',
+          saved: true, sent: false, deliveryTracked: false };
+        result = { draft };
+      } else if (action === 'get_agent_document_package_draft') result = { draft };
+      else if (action === 'list_agent_document_package_prepared_drafts') result = { drafts: candidates() };
+      else if (action === 'validate_agent_document_package_agreements') result = { package: {
+        packageId: draft.id, compatible: true, agreements: candidates(), combinedSigningAvailable: true, sent: false } };
+      else if (action === 'preview_agent_document_package_signing') result = { preview: {
+        packageId: draft.id, documents: candidates().map(p => ({ ...p, fieldCount: 10 })),
+        informationDocuments: ['IABS'], combinedSigningAvailable: true, sent: false, providerRequestCreated: false,
+        recipients: [...draft.clientInfo.parties, { name: 'QA Associate', email: 'qa-agent@example.test' }] } };
+      else if (action === 'send_agent_document_package') {
+        sends++;
+        assert.deepEqual(body.agreementIds, ids);
+        assert.deepEqual(Object.keys(body).sort(), ['action', 'agreementIds', 'packageId']);
+        draft.status = 'sent'; draft.sent = true; draft.deliveryTracked = true;
+        result = { package: { ...draft, signwellStatus: 'sent', message: 'Fictional package sent.' } };
+      } else throw Error(`Unexpected UI action: ${action}`);
+    } else if (url.pathname === '/api/signwell-status') {
+      if (action === 'download_completed_pdf') return route.fulfill({ contentType: 'application/pdf', body: '%PDF-fictional-ui-fixture' });
+      draft.status = 'signed'; draft.signwellStatus = 'completed';
+      result = { status: 'Buyer Signatures Complete', updatedCustomDocumentPackage: draft };
+    } else throw Error(`Unexpected local request: ${url.pathname}`);
+    return route.fulfill({ json: { ok: true, ...result } });
+  });
+  await page.goto('http://hof-ui.test/');
+  await page.evaluate(() => { window.hofAuth = { session: { access_token: 'fictional-local-only', user: { id: 'qa-agent' } } }; });
+  await page.addScriptTag({ content: script });
+  const snapshot = async name => {
+    const file = path.join(output, `${viewport.width}-${name}.png`);
+    await page.screenshot({ path: file, fullPage: true }); fs.chmodSync(file, 0o600);
+  };
+  for (const transaction of ['buyer', 'seller', 'tenant', 'landlord']) {
+    await page.locator('#packageEntry').click();
+    await page.locator(`[data-package-transaction="${transaction}"]`).click();
+    await page.locator('#hofCustomPackageSearch').waitFor({ state: 'visible' });
+    await page.locator('#hofCustomPackageSearch').pressSequentially('TXR 1507');
+    assert.equal(await page.locator('#hofCustomPackageSearch').inputValue(), 'TXR 1507');
+    await page.locator('#hofCustomPackageClearSearch').click();
+    const metrics = await page.locator('#hofCustomPackageSearch').evaluate(el => ({
+      color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor,
+      width: el.getBoundingClientRect().width, viewport: innerWidth,
+      overflow: document.documentElement.scrollWidth > innerWidth }));
+    assert.equal(metrics.overflow, false);
+    assert.ok(metrics.width <= metrics.viewport);
+    assert.notEqual(metrics.color, metrics.background);
+    await snapshot(`${transaction}-library`);
+    await page.locator('#hofCustomPackageCancel').click();
+  }
+  await page.locator('#packageEntry').click();
+  await page.locator('[data-package-transaction="buyer"]').click();
+  await page.getByRole('button', { name: 'Start with short form', exact: true }).click();
+  await page.locator('#hofCustomPackageContinue').click();
+  await page.locator('[name="clientName"]').fill('QA Buyer One');
+  await page.locator('[name="clientEmail"]').fill('qa-one@example.test');
+  await page.locator('#hofCustomPackageAddClient').click();
+  await page.locator('[name="clientName"]').nth(1).fill('QA Buyer Two');
+  await page.locator('[name="clientEmail"]').nth(1).fill('qa-two@example.test');
+  await snapshot('client-details');
+  await page.locator('#hofCustomPackageContinue').click();
+  await page.waitForFunction(() => document.querySelector('#hofCustomPackageStatus').textContent.includes('couldn’t confirm'));
+  assert.equal(await page.locator('[name="clientName"]').first().inputValue(), 'QA Buyer One');
+  await page.locator('#hofCustomPackageContinue').click();
+  await page.locator('[data-candidate-index="0"]').waitFor();
+  await page.locator('#hofCustomPackageCancel').click();
+  await page.locator('#packageEntry').click();
+  await page.locator('[data-package-transaction="buyer"]').click();
+  await page.locator('[data-draft-id]').click();
+  await page.locator('[data-candidate-index="0"]').check();
+  assert.equal(await page.locator('#hofCustomPackageCheck').isDisabled(), true, 'Missing selected notice must block checking.');
+  await page.locator('[data-candidate-index="1"]').check();
+  await page.locator('#hofCustomPackageCheck').click();
+  await page.locator('#hofCustomPackagePreview').click();
+  await page.locator('#hofCustomPackageSend').waitFor({ state: 'visible' });
+  assert.equal(sends, 0, 'Selection/save/check/review must not send.');
+  assert.equal(await page.locator('#hofCustomPackageSaved').isVisible(), false, 'Recent rows must not compete with the current package review.');
+  await page.locator('#hofCustomPackagePreviewDetails').scrollIntoViewIfNeeded();
+  await snapshot('signer-review');
+  await page.locator('#hofCustomPackageSend').click();
+  await page.locator('#hofCustomPackageRefresh').waitFor({ state: 'visible' });
+  assert.equal(sends, 1);
+  await page.locator('#hofCustomPackageRefresh').click();
+  await page.locator('#hofCustomPackageDownload').waitFor({ state: 'visible' });
+  const download = page.waitForEvent('download');
+  await page.locator('#hofCustomPackageDownload').click();
+  assert.equal((await download).suggestedFilename(), 'HomeOfferFlow-completed-document-package.pdf');
+  assert.equal(await page.locator('#hofCustomPackageSaved').isVisible(), false);
+  await snapshot('signed-status');
+  await page.evaluate(() => window.hofClearCustomDocumentPackage());
+  assert.equal(await page.locator('#hofCustomDocumentPackage').count(), 0);
+  assert.deepEqual(errors, []);
+  receipt.viewports.push({ width: viewport.width, height: viewport.height, transactionLibraries: 4,
+    saveAttempts: saves.length, fictionalSends: sends, reopened: true, signedDownload: true });
+  await context.close();
+}
+(async () => {
+  try {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.HOF_UI_QA_BROWSER_PATH || undefined });
+    await runViewport({ width: 1366, height: 1000 });
+    await runViewport({ width: 390, height: 844 });
+    assert.equal(receipt.externalRequests, 0);
+    const file = path.join(output, 'receipt.json'); fs.writeFileSync(file, JSON.stringify(receipt, null, 2), { mode: 0o600 });
+    process.stdout.write(JSON.stringify({ ok: true, ...receipt }) + '\n');
+  } finally { await browser?.close(); }
+})().catch(error => { process.stderr.write(error.stack + '\n'); process.exitCode = 1; });
