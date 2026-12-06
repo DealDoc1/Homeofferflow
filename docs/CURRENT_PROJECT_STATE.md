@@ -1,5 +1,19 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Reviewed disclosure component preparation — December 5, 2026
+
+Standalone disclosure sending and a new internal package-component adapter now
+reuse the same owner/per-seller-review/source-backed preparation. Seller-only
+components preserve blank buyer receipt fields and exact water/continuation
+maps; mismatched sellers/property, stale review, known requests and malformed
+answers refuse preparation. Typed source identity and stable content binding
+are local. 75 focused tests pass. Standalone creation/recovery payloads, contexts
+and request fingerprints match 103b09d6 exactly. No renderer geometry/UI change,
+new provider request or deployment. This does not yet enable disclosure package
+selection: typed disclosure reservations and owner selection/discovery must be
+wired before catalog enablement. See
+docs/release-evidence/reviewed-disclosure-package-preparation-2026-12-05.md.
+
 ## Prepared-form availability checkpoint — December 5, 2026
 
 Package discovery now marks forms used in another signature request before

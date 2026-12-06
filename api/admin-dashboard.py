@@ -6334,13 +6334,10 @@ def _seller_disclosure_signing_recipients(draft, signer_emails):
     ]
 
 
-async def _send_seller_disclosure_for_signature(user, data):
-    """Send one reviewed, agent-owned seller disclosure package through SignWell."""
-    if not TXR_SIGNING_ENABLED:
-        raise PermissionError("Texas form signing is not configured for this environment.")
-    if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
-        raise RuntimeError("SignWell signing is not configured for this environment.")
-    draft_id = str(data.get("draftId") or "").strip()
+async def _prepare_owned_seller_disclosure_signing(user, draft_id, signer_emails, *,
+                                                     package_sellers=None, package_property_address=None):
+    """Reconstruct the same reviewed disclosure plan for signing or composition."""
+    draft_id = str(draft_id or "").strip()
     try:
         draft_uuid = str(uuid.UUID(draft_id))
     except (TypeError, ValueError, AttributeError):
@@ -6351,18 +6348,24 @@ async def _send_seller_disclosure_for_signature(user, data):
         f"&agent_user_id=eq.{urllib.parse.quote(user['id'])}"
         "&status=eq.draft"
         "&seller_review_attested=is.true"
-        "&select=id,brokerage_id,agent_user_id,property_address,seller_names,buyer_names,water_source_id,disclosure_source_revision,water_source_revision,disclosure_source_id,response_data,water_rights_data,signwell_document_id,signwell_status,updated_at,sent_at,review_content_revision,seller_review_render_revision"
+        "&select=id,status,brokerage_id,agent_user_id,property_address,seller_names,buyer_names,water_source_id,disclosure_source_revision,water_source_revision,disclosure_source_id,response_data,water_rights_data,signwell_document_id,signwell_status,updated_at,sent_at,review_content_revision,seller_review_render_revision"
         "&limit=1"
     )
-    if not drafts:
+    if not isinstance(drafts, list) or len(drafts) != 1 or not isinstance(drafts[0], dict):
         raise PermissionError("That seller disclosure is unavailable, has already been sent, or still needs seller review.")
     draft = drafts[0]
+    if (draft.get("id") != draft_uuid
+            or draft.get("agent_user_id") != user["id"]):
+        raise PermissionError("That seller disclosure is unavailable.")
+    if package_sellers is not None:
+        from lib.seller_disclosure_package import validate_package_draft
+        validate_package_draft(draft, package_sellers, package_property_address)
     if draft.get("signwell_document_id") and not _tracked_signature_journal(draft, "response_data"):
         raise PermissionError("This signature request already exists. Refresh its status before sending again.")
     from lib.seller_disclosure_explanations import RENDER_REVISION
     if draft.get("seller_review_render_revision") != RENDER_REVISION or not await _seller_reviews_complete_for_draft(draft):
         raise PermissionError("Every seller must review the current disclosure before signing.")
-    recipients = _seller_disclosure_signing_recipients(draft, data.get("signerEmails"))
+    recipients = _seller_disclosure_signing_recipients(draft, signer_emails)
     render_context, layout_context = {}, {}
     rendered = await _render_seller_disclosure_draft_preview(
         user, draft_uuid, fingerprint_context=render_context, layout_context=layout_context,
@@ -6378,6 +6381,43 @@ async def _send_seller_disclosure_for_signature(user, data):
     if draft.get("water_source_id"):
         fields.extend(build_signwell_fields(TREC_61_0_FORM_CODE, signing_data, page_offset=4)[0])
     fields.extend(continuation_fields(signing_data, layout_context.get("continuation_pages", [])))
+    return {"draft": draft, "recipients": recipients, "pdf_bytes": rendered,
+            "fields": fields, "signing_data": signing_data,
+            "render_context": render_context, "layout_context": layout_context}
+
+
+async def _prepare_owned_seller_disclosure_package_document(user, draft_id, client_names,
+                                                            client_emails, property_address=None):
+    """Prepare a seller-only component; never create, send or reserve a request."""
+    if not isinstance(client_names, list) or not 1 <= len(client_names) <= 2:
+        raise ValueError("Please provide one or two seller names.")
+    plan = await _prepare_owned_seller_disclosure_signing(
+        user, draft_id, client_emails, package_sellers=client_names,
+        package_property_address=property_address)
+    from lib.seller_disclosure_package import content_fingerprint, document_codes
+    draft = plan["draft"]
+    return {
+        **plan, "form_code": TREC_55_1_FORM_CODE,
+        "document_codes": document_codes(draft),
+        "content_fingerprint": content_fingerprint(draft, plan["render_context"], plan["fields"]),
+        "source_reference": {"kind": "seller_disclosure", "id": draft["id"],
+                             "updated_at": draft["updated_at"],
+                             "review_content_revision": draft["review_content_revision"]},
+    }
+
+
+async def _send_seller_disclosure_for_signature(user, data):
+    """Send one reviewed, agent-owned seller disclosure package through SignWell."""
+    if not TXR_SIGNING_ENABLED:
+        raise PermissionError("Texas form signing is not configured for this environment.")
+    if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
+        raise RuntimeError("SignWell signing is not configured for this environment.")
+    plan = await _prepare_owned_seller_disclosure_signing(
+        user, data.get("draftId"), data.get("signerEmails"))
+    draft = plan["draft"]
+    draft_uuid = draft["id"]
+    recipients, rendered, fields = plan["recipients"], plan["pdf_bytes"], plan["fields"]
+    signing_data, render_context = plan["signing_data"], plan["render_context"]
     payload = {
         "test_mode": SIGNWELL_TEST_MODE,
         # Keep this private until SignWell confirms it retained the exact
