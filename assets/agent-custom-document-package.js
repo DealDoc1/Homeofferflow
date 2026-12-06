@@ -39,6 +39,13 @@
       + (packet.otherDocuments ? `<p><strong>Other documents to prepare separately:</strong> ${esc(packet.otherDocuments)}</p>` : '')
       + section('Remaining delivery steps', packet.remainingActions);
   }
+  function preparedPackageSigningAvailability(item) {
+    const availability = item?.signingAvailability === undefined ? 'available' : item.signingAvailability;
+    if (availability === 'available') return { enabled: true, note: '' };
+    if (availability === 'this_package') return { enabled: true, note: 'Saved for this package’s signature request' };
+    if (availability === 'other_request') return { enabled: false, note: 'Already used in another signature request. Prepare a new copy.' };
+    return { enabled: false, note: 'Signing availability could not be confirmed. Refresh your saved forms.' };
+  }
   function preparedCandidateCodes(item) {
     return Array.isArray(item?.documentCodes) ? item.documentCodes : [item?.formCode];
   }
@@ -317,8 +324,8 @@
     }
   }
 
-  async function fetchPreparedPackageDrafts() {
-    const result = await readPackageData('list_agent_document_package_prepared_drafts');
+  async function fetchPreparedPackageDrafts(packageId) {
+    const result = await readPackageData('list_agent_document_package_prepared_drafts', packageId ? { packageId } : {});
     if (!Array.isArray(result.drafts)) throw new Error('Saved forms response was incomplete.');
     return result.drafts;
   }
@@ -803,7 +810,7 @@
       };
       const loadPreparedForms = async retryButton => {
         try {
-          const drafts = await fetchPreparedPackageDrafts();
+          const drafts = await fetchPreparedPackageDrafts(packageId);
           if (!candidatesEl.isConnected) return;
           const restoreFocus = retryButton && document.activeElement === retryButton;
           const desiredCodes = new Set(selectedForms.map(item => item.code));
@@ -815,10 +822,12 @@
             const form = selectedForms.find(selected => selected.code === item.formCode);
             const included = preparedCandidateCodes(item).filter(code => code !== item.formCode);
             const inclusionHint = included.length ? ` · Includes ${included.join(', ')}` : '';
-            const hint = !readyForThisClient ? 'Client names differ from this package'
+            const availability = preparedPackageSigningAvailability(item);
+            const hint = !availability.enabled ? availability.note
+              : !readyForThisClient ? 'Client names differ from this package'
               : !fitsSelection ? 'Includes documents outside this package selection'
-              : `${item.status} · ${expectedNames.join(' & ')}${inclusionHint}`;
-            return `<label class="hof-custom-package-option"><input type="checkbox" data-candidate-index="${index}" ${readyForThisClient && fitsSelection ? '' : 'disabled'}><span><strong>${esc(form?.name || item.formCode)}</strong><small>${esc(hint + preparedFormUpdatedLabel(item.updatedAt))}</small></span></label>`;
+              : `${(availability.note || item.status)} · ${expectedNames.join(' & ')}${inclusionHint}`;
+            return `<label class="hof-custom-package-option"><input type="checkbox" data-candidate-index="${index}" ${availability.enabled && readyForThisClient && fitsSelection ? '' : 'disabled'}><span><strong>${esc(form?.name || item.formCode)}</strong><small>${esc(hint + preparedFormUpdatedLabel(item.updatedAt))}</small></span></label>`;
           }).join('') : '<p>No saved forms match this package selection yet. Prepare a form above, save it, then return here.</p>';
           candidatesEl.querySelectorAll('input[type="checkbox"]').forEach(input => input.addEventListener('change', () => {
             if (input.checked) {

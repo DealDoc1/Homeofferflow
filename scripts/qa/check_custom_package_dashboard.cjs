@@ -43,7 +43,7 @@ async function runViewport(viewport) {
   const ids = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'];
   const candidates = () => ids.map((id, i) => ({ id, formCode: [draft.documents.find(code => !['IABS', 'TXR-1506'].includes(code)), 'TXR-1506'][i],
     documentCodes: [[draft.documents.find(code => !['IABS', 'TXR-1506'].includes(code))], ['TXR-1506']][i], clientNames: draft.clientInfo.parties.map(p => p.name),
-    status: 'draft', updatedAt: '2026-12-04T12:00:00Z' }));
+    status: 'draft', signingAvailability: i === 0 ? 'this_package' : 'available', updatedAt: '2026-12-04T12:00:00Z' }));
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -67,7 +67,12 @@ async function runViewport(viewport) {
           saved: true, sent: false, deliveryTracked: false };
         result = { draft };
       } else if (action === 'get_agent_document_package_draft') result = { draft };
-      else if (action === 'list_agent_document_package_prepared_drafts') result = { drafts: candidates() };
+      else if (action === 'list_agent_document_package_prepared_drafts') {
+        assert.deepEqual(Object.keys(body).sort(), ['action', 'packageId']);
+        assert.equal(body.packageId, draft.id);
+        result = { drafts: [...candidates(), { ...candidates()[0],
+          id: '33333333-3333-4333-8333-333333333333', signingAvailability: 'other_request' }] };
+      }
       else if (action === 'validate_agent_document_package_agreements') result = { package: {
         packageId: draft.id, compatible: true, agreements: candidates(), combinedSigningAvailable: true, sent: false } };
       else if (action === 'preview_agent_document_package_signing') result = { preview: {
@@ -157,6 +162,12 @@ async function runViewport(viewport) {
   assert.equal(await page.locator('[name="clientName"]').first().inputValue(), 'QA Buyer One');
   await page.locator('#hofCustomPackageContinue').click();
   await page.locator('[data-candidate-index="0"]').waitFor();
+  assert.equal(await page.locator('[data-candidate-index="0"]').isDisabled(), false);
+  assert.equal(await page.locator('[data-candidate-index="2"]').isDisabled(), true);
+  assert.ok((await page.locator('[data-candidate-index="2"]').locator('..').textContent()).includes('Prepare a new copy'));
+  await snapshot('prepared-availability');
+  await page.locator('[data-candidate-index="2"]').scrollIntoViewIfNeeded();
+  await snapshot('prepared-other-request');
   await page.locator('#hofCustomPackageCancel').click();
   await page.locator('#packageEntry').click();
   await page.locator('[data-package-transaction="buyer"]').click();
@@ -198,6 +209,8 @@ async function runViewport(viewport) {
     await page.locator('[name="clientName"]').fill('QA Listing Client');
     await page.locator('[name="clientEmail"]').fill('qa-listing@example.test');
     await page.locator('#hofCustomPackageContinue').click();
+    assert.equal(await page.locator('[data-candidate-index="2"]').isDisabled(), true);
+    assert.equal(await page.locator('[data-candidate-index="0"]').isDisabled(), false);
     await page.locator('[data-candidate-index="0"]').check();
     await page.locator('[data-candidate-index="1"]').check();
     await page.locator('#hofCustomPackageCheck').click();

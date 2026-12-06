@@ -612,8 +612,17 @@ async def _list_agent_document_package_drafts(user):
 
 
 
-async def _list_agent_document_package_prepared_drafts(user):
-    """List a bounded, email-free set of the agent's unsent standalone drafts."""
+async def _list_agent_document_package_prepared_drafts(user, package_id=None):
+    """List owned drafts with safe availability hints, not reservation identities.
+
+    The optional package context enables its own recovery. Availability is only
+    a picker hint: the send path must still reserve atomically after review.
+    """
+    if package_id is not None:
+        try:
+            package_id = str(uuid.UUID(str(package_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("Choose a valid custom package draft.") from None
     codes = ",".join(sorted(TXR_SIGNING_FORM_CODES))
     rows = await _get(
         "hof_standalone_agreements?"
@@ -623,20 +632,51 @@ async def _list_agent_document_package_prepared_drafts(user):
         "&select=id,form_code,client_names,status,updated_at,agreement_data"
         "&order=updated_at.desc&limit=100"
     )
-    result = []
+    if not isinstance(rows, list) or len(rows) > 100:
+        raise RuntimeError("Your saved forms could not be confirmed. Please try again.")
+    usable = []
     for row in rows:
-        if not isinstance(row, dict) or not row.get("id"):
+        if not isinstance(row, dict):
             continue
         try:
+            identity = str(uuid.UUID(str(row.get("id") or "")))
             document_codes = agent_document_package.prepared_document_codes(row)
         except (ValueError, TypeError, AttributeError):
             continue
-        result.append({
-            "id": row["id"], "formCode": row["form_code"], "documentCodes": document_codes,
-            "clientNames": list(row.get("client_names") or []),
-            "status": row["status"], "updatedAt": row.get("updated_at"),
-        })
-    return result
+        usable.append(({**row, "id": identity}, document_codes))
+    ids = [row["id"] for row, _ in usable]
+    if len(set(ids)) != len(ids):
+        raise RuntimeError("Your saved forms could not be confirmed. Please try again.")
+    reservations = {}
+    if ids:
+        try:
+            claimed = await _get(
+                "hof_signing_source_reservations?"
+                f"agent_user_id=eq.{urllib.parse.quote(str(user.get('id') or ''), safe='')}"
+                f"&agreement_id=in.({','.join(ids)})&select=agreement_id,package_id&limit=100"
+            )
+            if not isinstance(claimed, list) or len(claimed) > len(ids):
+                raise ValueError()
+            for claim in claimed:
+                if not isinstance(claim, dict) or claim.get("agreement_id") not in ids:
+                    raise ValueError()
+                identity = claim["agreement_id"]
+                if identity in reservations:
+                    raise ValueError()
+                target = claim.get("package_id")
+                if target is not None:
+                    target = str(uuid.UUID(str(target)))
+                reservations[identity] = ("this_package" if target is not None and target == package_id
+                                          else "other_request")
+        except Exception:
+            raise RuntimeError("Your saved forms' signing availability could not be confirmed. Please try again.") from None
+    return [{
+        "id": row["id"], "formCode": row["form_code"], "documentCodes": document_codes,
+        "clientNames": list(row.get("client_names") or []),
+        "status": row["status"], "updatedAt": row.get("updated_at"),
+        "signingAvailability": reservations.get(row["id"], "available"),
+    } for row, document_codes in usable]
+
 
 
 async def _load_agent_document_package_agreements(user, package_id, agreement_ids):
@@ -11172,10 +11212,14 @@ class handler(BaseHTTPRequestHandler):
                 _json(self, 200, {"ok": True, "package": package})
                 return
             if data.get("action") == "list_agent_document_package_prepared_drafts":
-                if set(data) != {"action"}:
+                if set(data) - {"action", "packageId"}:
                     _json(self, 400, {"error": "This request does not accept agreement or client data."})
                     return
-                drafts = asyncio.run(_list_agent_document_package_prepared_drafts(user))
+                try:
+                    drafts = asyncio.run(_list_agent_document_package_prepared_drafts(user, data.get("packageId")))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
                 _json(self, 200, {"ok": True, "drafts": drafts})
                 return
             if data.get("action") == "preview_agent_document_package_signing":

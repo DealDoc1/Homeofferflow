@@ -1,5 +1,21 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Prepared-form availability checkpoint — December 5, 2026
+
+Package discovery now marks forms used in another signature request before
+selection, while allowing this package's own forms for recovery. Optional
+package context and additive tri-state availability preserve the API shape;
+other package/provider IDs and emails are never returned. One bounded,
+owner-filtered reservation query is used for up to 100 owned forms; failures
+refuse availability and retain the existing picker retry. Send still atomically
+rechecks reservations. 44 focused Python and 51 Node checks pass. Desktop/phone
+offline journeys and the actual disabled/current-package rows are visually
+reviewed; external/provider requests=0, worker v252. No migration or deployment.
+The preceding full-suite result is not an exact-head claim for this change.
+Next: disclosure owner-record adapter, then actual provider and coordinated
+schema/final-candidate/CI/cost/canonical release gates. See
+docs/release-evidence/prepared-package-signing-availability-2026-12-05.md.
+
 ## Duplicate-send reservation checkpoint — December 5, 2026
 
 A new service-only atomic reservation prevents one saved agreement from being

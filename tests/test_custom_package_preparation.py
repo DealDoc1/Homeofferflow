@@ -16,21 +16,36 @@ SPEC.loader.exec_module(API)
 
 class CustomPackagePreparationTests(unittest.TestCase):
     def test_prepared_draft_list_is_bounded_owner_scoped_and_omits_emails(self):
-        rows = [{"id": "agreement-1", "form_code": "TXR-1507", "client_names": ["Alex Buyer"],
+        rows = [{"id": "11111111-1111-4111-8111-111111111111", "form_code": "TXR-1507", "client_names": ["Alex Buyer"],
                  "status": "draft", "updated_at": "2026-10-28T00:00:00Z",
                  "agreement_data": {"client_emails": ["private@example.test"]}}]
-        with patch.object(API, "_get", AsyncMock(return_value=rows)) as get:
+        with patch.object(API, "_get", AsyncMock(side_effect=[rows, []])) as get:
             code, result = self.request({
                 "action": "list_agent_document_package_prepared_drafts",
             }, {"id": "agent-id"})
         self.assertEqual(code, 200)
         self.assertEqual(result["drafts"][0]["formCode"], "TXR-1507")
         self.assertNotIn("private@example.test", json.dumps(result))
-        query = get.await_args.args[0]
+        query = get.await_args_list[0].args[0]
         self.assertIn("agent_user_id=eq.agent-id", query)
         self.assertIn("limit=100", query)
         self.assertIn("signwell_document_id=is.null", query)
 
+
+    def test_prepared_lookup_accepts_optional_package_context_and_rejects_invalid_context(self):
+        package_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        user = {"id": "agent-id"}
+        with patch.object(API, "_list_agent_document_package_prepared_drafts", AsyncMock(return_value=[])) as lookup:
+            code, result = self.request({"action": "list_agent_document_package_prepared_drafts",
+                                         "packageId": package_id}, user)
+        self.assertEqual(code, 200)
+        self.assertEqual(result["drafts"], [])
+        self.assertEqual(lookup.await_args.args, (user, package_id))
+        with patch.object(API, "_get", AsyncMock()) as get:
+            code, _ = self.request({"action": "list_agent_document_package_prepared_drafts",
+                                    "packageId": "not-a-package"}, user)
+        self.assertEqual(code, 400)
+        get.assert_not_awaited()
 
     def test_prepared_agreement_preflight_is_owner_filtered_and_returns_safe_summary(self):
         agreement_ids = [
