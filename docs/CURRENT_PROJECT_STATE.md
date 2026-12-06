@@ -1,5 +1,24 @@
 # Custom package production-base candidate — December 4, 2026
 
+## Duplicate-send reservation checkpoint — December 5, 2026
+
+A new service-only atomic reservation prevents one saved agreement from being
+claimed by competing standalone/custom-package requests. Both fresh delivery
+and tracked recovery require confirmed reservation before contacting SignWell.
+Package sources are frozen; stale review, missing schema or conflict fails closed.
+CLI-generated migration 20261205030135 adds table/RPC/private guard and exact
+catalog snapshot. The release script checks columns/ACLs/routines/trigger/schema
+against the isolated-reviewed contract. 87 actual PostgreSQL assertions pass,
+including independent-session races and browser-role/ownership tests. API/schema
+full regression passes 3,500 tests (21 skips). A final small error-message/cache
+follow-up passes 25 focused checks and desktop/phone offline conflict/recovery
+journeys, visually reviewed; worker v251. No sanitizer rule broadening.
+Fresh hosted catalog read confirms package and reservation tables/RPCs absent.
+No schema writes, provider call, push or deployment. PR1497 remains older CI.
+Next: disclosure source adapter and early reserved-form discovery, then provider,
+coordinated schema, final-candidate CI/full suite, cost and canonical release.
+See docs/release-evidence/signing-source-reservations-2026-12-05.md.
+
 ## Seller and lease listing package integration — December 4, 2026
 
 On the 2a17326e foundation, custom packages now accept saved TXR-1101/TXR-1102

@@ -660,7 +660,7 @@ async def _load_agent_document_package_agreements(user, package_id, agreement_id
     rows = await _get(
         "hof_standalone_agreements?"
         f"id=in.({id_filter})&agent_user_id=eq.{owner}"
-        "&select=id,agent_user_id,brokerage_id,form_code,form_source_id,source_revision,client_names,agreement_data,status,signwell_document_id"
+        "&select=id,agent_user_id,brokerage_id,form_code,form_source_id,source_revision,client_names,agreement_data,status,signwell_document_id,updated_at"
         "&limit=8"
     )
     ordered = agent_document_package.validate_draft_set(
@@ -927,6 +927,7 @@ def _agent_document_package_signing_context(user, package_id, package, agreement
         "document_codes": document_codes, "source_revisions": source_revisions,
         "information_document_codes": information_document_codes,
         "client_info": package.get("client_info") or {},
+        "signing_sources": [{"id": row["id"], "updated_at": row.get("updated_at")} for row in agreements],
     }
 
 
@@ -7077,6 +7078,53 @@ def _tracked_signature_journal(record, data_field="agreement_data"):
     return value if isinstance(value, dict) and value.get("version") == 1 else None
 
 
+async def _reserve_owned_signing_sources(user, table, record, context):
+    """Reserve saved forms atomically before any provider creation or recovery."""
+    if table == "hof_standalone_agreements":
+        sources = [{"id": record.get("id"), "updated_at": record.get("updated_at")}]
+        package_id = None
+    elif table == "hof_custom_document_packages":
+        sources = context.get("signing_sources")
+        package_id = record.get("id")
+    else:
+        return
+    if (not isinstance(sources, list) or not 1 <= len(sources) <= 8
+            or any(not isinstance(item, dict) or set(item) != {"id", "updated_at"}
+                   or not isinstance(item.get("updated_at"), str) or not item["updated_at"]
+                   for item in sources)):
+        raise signwell_delivery.DeliveryPending("The saved form versions could not be confirmed. Reopen the document review before sending.")
+    try:
+        owner = str(uuid.UUID(str(user.get("id") or "")))
+        normalized_package = str(uuid.UUID(str(package_id))) if package_id is not None else None
+        normalized_sources = [{"id": str(uuid.UUID(str(item["id"]))), "updated_at": item["updated_at"]}
+                              for item in sources]
+        if len({item["id"] for item in normalized_sources}) != len(normalized_sources):
+            raise ValueError()
+    except (TypeError, ValueError, AttributeError):
+        raise signwell_delivery.DeliveryPending("The saved signing forms could not be confirmed. Reopen their review before sending.") from None
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            response = await client.post(f"{SUPABASE_URL}/rest/v1/rpc/hof_reserve_signing_sources",
+                headers=_headers(), json={"p_agent_user_id": owner, "p_package_id": normalized_package,
+                                          "p_sources": normalized_sources})
+        if response.status_code >= 300:
+            try:
+                code = response.json().get("code")
+            except (ValueError, TypeError, AttributeError):
+                code = None
+            if code == "40001":
+                raise signwell_delivery.DeliveryMismatch("Please review the current forms before sending. A saved form changed after your last review.")
+            if response.status_code == 409 or code in {"23505", "42501"}:
+                raise signwell_delivery.DeliveryMismatch("Please open the form’s existing signing request or prepare a new copy. This form is already reserved or unavailable.")
+            raise signwell_delivery.DeliveryPending("We couldn’t confirm the saved signing request. Check its status before trying again.")
+        if response.json() is not True:
+            raise signwell_delivery.DeliveryPending("We couldn’t confirm the saved signing request. Check its status before trying again.")
+    except (signwell_delivery.DeliveryPending, signwell_delivery.DeliveryMismatch):
+        raise
+    except Exception:
+        raise signwell_delivery.DeliveryPending("We couldn’t confirm the saved signing request. Check its status before trying again.") from None
+
+
 async def _deliver_tracked_signwell_request(user, table, record, data_field, prepared_data, payload, context):
     """Adapt the coordinator to owner/version-scoped PostgREST writes."""
     if table not in {"hof_standalone_agreements", "hof_seller_disclosure_drafts", "hof_custom_document_packages"}:
@@ -7178,6 +7226,7 @@ async def _deliver_tracked_signwell_request(user, table, record, data_field, pre
                                   payload.get("conditional_rules") or [])
         return True
 
+    await _reserve_owned_signing_sources(user, table, record, context)
     return await signwell_delivery.deliver_verified_document(
         payload=payload, context=context, document_id=document_id, journal=journal,
         create=create, inspect=inspect, send=send, checkpoint=checkpoint, finish=finish,

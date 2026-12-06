@@ -41,6 +41,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         @contextmanager
         def open_fixture(request, timeout):
             requests.append(request)
+            if request.full_url.endswith('/rpc/hof_signing_source_reservation_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
                 yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
                 return
@@ -57,7 +60,7 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         with patch.object(MODULE, 'urlopen', side_effect=open_fixture):
             result = MODULE.fetch_readiness('https://fixture.supabase.co', 'sb_secret_fixture')
         self.assertTrue(result['ready'])
-        self.assertEqual(len(requests), 9)
+        self.assertEqual(len(requests), 10)
         self.assertTrue(requests[0].full_url.endswith('/rpc/hof_seller_disclosure_schema_readiness'))
         self.assertEqual(requests[1].method, 'GET')
         self.assertIn('onboarding_public_contact_phone', requests[1].full_url)
@@ -81,6 +84,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         core = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[],'lease_listing_ready':True}
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_signing_source_reservation_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
                 yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
                 return
@@ -121,6 +127,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         from contextlib import contextmanager
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_signing_source_reservation_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
                 yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
                 return
@@ -147,6 +156,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
                        {'contract':'homeofferflow-rental-source-schema-v1','ready':True,'missing':['source-code:TXR-2015']}):
             @contextmanager
             def open_fixture(request, timeout):
+                if request.full_url.endswith('/rpc/hof_signing_source_reservation_schema_snapshot'):
+                    yield io.StringIO(json.dumps(json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())))
+                    return
                 if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
                     yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
                     return
@@ -174,6 +186,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
 
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_signing_source_reservation_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
                 yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
                 return
@@ -216,6 +231,9 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         @contextmanager
         def open_fixture(request, timeout):
             calls.append(request.full_url)
+            if request.full_url.endswith('/rpc/hof_signing_source_reservation_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_custom_document_package_schema_snapshot'):
                 yield io.StringIO(json.dumps(CUSTOM_PACKAGE_SCHEMA))
                 return

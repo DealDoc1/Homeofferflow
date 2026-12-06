@@ -22,6 +22,8 @@ catalog.profileDocuments = { IABS: { status: 'available' } };
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(match => match[1]).join('\n');
 const script = fs.readFileSync(path.join(root, 'assets/agent-custom-document-package.js'), 'utf8');
+const errorScript = html.match(/<script id="hof-customer-action-error-v1">([\s\S]*?)<\/script>/)?.[1];
+assert.ok(errorScript, 'Use the actual production customer error sanitizer.');
 const scaffold = `<html><head><style>${css}</style></head><body>
   <main style="padding:24px"><h1>Agent workspace</h1><button class="btn-secondary" id="packageEntry"
   onclick="window.hofOpenCustomDocumentPackage(undefined,null,this)">Custom document package</button>
@@ -73,6 +75,8 @@ async function runViewport(viewport) {
         informationDocuments: ['IABS'], combinedSigningAvailable: true, sent: false, providerRequestCreated: false,
         recipients: [...draft.clientInfo.parties, { name: 'QA Associate', email: 'qa-agent@example.test' }] } };
       else if (action === 'send_agent_document_package') {
+        if (draft.transaction !== 'buyer') return route.fulfill({ status: 409, json: {
+          error: 'Please open the form’s existing signing request or prepare a new copy. This form is already reserved or unavailable.' } });
         sendAttempts++;
         assert.equal(body.confirmedPackageFingerprint, reviewToken);
         if (sendAttempts === 1) {
@@ -100,6 +104,7 @@ async function runViewport(viewport) {
     window.hofOpenTxr1102Draft = () => window.__qaSeparateWorkflows.push('lease_listing');
     window.openSellerDisclosureDraftWorkspace = () => window.__qaSeparateWorkflows.push('seller_disclosure');
   });
+  await page.addScriptTag({ content: errorScript });
   await page.addScriptTag({ content: script });
   const snapshot = async name => {
     const file = path.join(output, `${viewport.width}-${name}.png`);
@@ -210,6 +215,13 @@ async function runViewport(viewport) {
     assert.ok(sendBounds && sendBounds.y >= 0 && sendBounds.y + sendBounds.height <= viewport.height,
       'Listing send must be reachable within the mobile or desktop viewport.');
     await snapshot(`${transaction}-listing-send`);
+    await page.locator('#hofCustomPackageSend').click();
+    await page.waitForFunction(() => document.querySelector('#hofCustomPackageSend').hidden);
+    assert.ok((await page.locator('#hofCustomPackageCheckStatus').textContent()).includes('prepare a new copy'));
+    assert.equal(await page.locator('[data-candidate-index="0"]').isChecked(), true);
+    assert.equal(await page.locator('[data-candidate-index="1"]').isChecked(), true);
+    assert.equal(sends, 1, 'A reserved listing source must never send a second request.');
+    await snapshot(`${transaction}-reservation-conflict`);
     await page.evaluate(() => window.hofClearCustomDocumentPackage());
   }
   assert.deepEqual(errors, []);

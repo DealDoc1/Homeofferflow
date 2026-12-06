@@ -16,8 +16,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from scripts.check_custom_package_schema_snapshot import compare as compare_custom_package_schema
+from scripts.check_signing_source_schema_snapshot import compare as compare_signing_source_schema
 
 CUSTOM_PACKAGE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/custom_document_package.schema.json"
+SIGNING_SOURCE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/signing_source_reservations.schema.json"
 
 
 EXPECTED_CONTRACT = "homeofferflow-release-schema-v2"
@@ -159,6 +161,18 @@ def fetch_readiness(url: str, service_key: str) -> dict:
                 payload['ready'] = False
                 payload['missing'] = [*(payload.get('missing') or []),
                     *('custom-package:' + item for item in differences)]
+        if payload.get('ready') is True:
+            source_probe = Request(
+                f"{url.rstrip('/')}/rest/v1/rpc/hof_signing_source_reservation_schema_snapshot",
+                data=b'{}', headers=request_headers(service_key), method='POST',
+            )
+            with urlopen(source_probe, timeout=30) as response:
+                source_snapshot = json.load(response)
+            differences = compare_signing_source_schema(source_snapshot, json.loads(SIGNING_SOURCE_CONTRACT.read_text()))
+            if differences:
+                payload['ready'] = False
+                payload['missing'] = [*(payload.get('missing') or []),
+                    *('signing-sources:' + item for item in differences)]
     return payload
 
 

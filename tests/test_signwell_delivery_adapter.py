@@ -30,6 +30,10 @@ class DeliveryFixture:
                         'recipients': [{'id': '1', 'email': 'signer@example.com', 'name': 'Signer'}],
                         'fields': [[{'api_id': 'signature', 'recipient_id': '1'}]]}
         self.context = {'owner': USER['id'], 'record': self.row['id'], 'source_revision': 'v1'}
+        if table == 'hof_custom_document_packages':
+            self.context['signing_sources'] = [{'id': '33333333-3333-4333-8333-333333333333',
+                                                'updated_at': self.row['updated_at']}]
+        self.source_reservations = 0
         self.documents = {}
         self.creates = 0
         self.sends = 0
@@ -48,6 +52,11 @@ class DeliveryFixture:
         return self.response(self.documents[url.rsplit('/', 1)[-1]])
 
     async def post(self, url, *, json, **kwargs):
+        if url.endswith('/rpc/hof_reserve_signing_sources'):
+            self.source_reservations += 1
+            self.test.assertEqual(json['p_agent_user_id'], USER['id'])
+            self.test.assertEqual(json['p_package_id'], self.row['id'] if self.table == 'hof_custom_document_packages' else None)
+            return self.response(True)
         if not url.endswith('/send'):
             self.creates += 1
             doc_id = f'doc-{self.creates}'

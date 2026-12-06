@@ -955,7 +955,7 @@
             previewDetails.hidden = true;
             sendButton.hidden = true;
             previewButton.disabled = false;
-            checkStatus.textContent = 'This package changed or is no longer available to send. Review its current documents and signer details again.';
+            checkStatus.textContent = safeError(error, 'This package changed or is no longer available to send. Review its current documents and signer details again.');
           } else {
             sendButton.disabled = false; sendButton.textContent = 'Retry this saved request';
           }
