@@ -56,10 +56,10 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
 
     def test_selection_rejects_inactive_forms_wrong_transaction_duplicates_and_invalid_size(self):
         cases = [
-            (["TXR-1101"], "seller", "separate workflow"),
+            (["TXR-1101"], "buyer", "does not match"),
             (["TREC-39-11"], "seller", "not available"),
             (["TXR-1507"], "seller", "does not match"),
-            (["TREC-61-0"], "seller", "separate workflow"),
+            (["TREC-61-0"], "seller", "Add TREC-55-1"),
             (["TXR-1507", "TXR-1507"], "buyer", "duplicate"),
             ([], "buyer", "between one and 20"),
             (["TREC-39-11"], "other", "transaction type"),
@@ -97,12 +97,19 @@ class CustomPackageDraftValidationTests(unittest.TestCase):
                 catalog.validate_draft("buyer", ["TXR-1507"], info)
 
 
-    def test_standalone_catalog_entries_keep_their_real_workflow_but_cannot_create_dead_end_packages(self):
-        items = {item['code']: item for item in catalog.public_catalog()['documents']}
-        for code, transaction in [('TXR-1101', 'seller'), ('TXR-1102', 'landlord'),
-                                  ('TREC-55-1', 'seller'), ('TREC-61-0', 'seller')]:
+    def test_listing_notice_iabs_packets_are_selectable_for_sellers_and_landlords(self):
+        for code, transaction in [('TXR-1101', 'seller'), ('TXR-1102', 'landlord')]:
             with self.subTest(code=code):
-                self.assertEqual(items[code]['availability'], 'ready')
-                self.assertEqual(items[code]['package_mode'], 'separate_only')
-                with self.assertRaisesRegex(ValueError, 'separate workflow'):
-                    catalog.validate_selection([code], transaction)
+                result = catalog.validate_selection([code, 'TXR-1506', 'IABS'], transaction)
+                self.assertEqual(result['documents'], [code, 'TXR-1506', 'IABS'])
+
+    def test_reviewed_disclosures_are_selectable_with_water_dependency(self):
+        items = {item['code']: item for item in catalog.public_catalog()['documents']}
+        for code in ('TREC-55-1', 'TREC-61-0'):
+            self.assertEqual(items[code]['availability'], 'ready')
+            self.assertEqual(items[code]['package_mode'], 'reviewed_disclosure')
+            self.assertEqual(items[code]['signers'], ['seller'])
+        self.assertEqual(catalog.validate_selection(['TREC-55-1', 'TREC-61-0'], 'seller')['documents'],
+                         ['TREC-55-1', 'TREC-61-0'])
+        with self.assertRaisesRegex(ValueError, 'Add TREC-55-1'):
+            catalog.validate_selection(['TREC-61-0'], 'seller')

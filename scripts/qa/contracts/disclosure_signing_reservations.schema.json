@@ -1,0 +1,263 @@
+{
+  "rls": {
+    "forced": false,
+    "enabled": true
+  },
+  "exists": true,
+  "columns": [
+    {
+      "name": "disclosure_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "agent_user_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "package_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "source_updated_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "review_content_revision",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "review_render_revision",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    }
+  ],
+  "indexes": [
+    {
+      "name": "hof_disclosure_signing_reservations_package_idx",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE INDEX hof_disclosure_signing_reservations_package_idx ON public.hof_disclosure_signing_reservations USING btree (package_id, disclosure_id) WHERE (package_id IS NOT NULL)"
+    },
+    {
+      "name": "hof_disclosure_signing_reservations_pkey",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_disclosure_signing_reservations_pkey ON public.hof_disclosure_signing_reservations USING btree (disclosure_id)"
+    }
+  ],
+  "contract": "hof-disclosure-signing-reservations-v1",
+  "policies": [],
+  "routines": [
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": true,
+      "signature": "hof_signing_private.guard_reserved_disclosure_review()",
+      "definition": "CREATE OR REPLACE FUNCTION hof_signing_private.guard_reserved_disclosure_review()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\ndeclare\n  target uuid;\n  source_owner uuid;\nbegin\n  target:=case when tg_op='DELETE' then old.draft_id else new.draft_id end;\n  select agent_user_id into source_owner from public.hof_seller_disclosure_drafts where id=target;\n  if found and current_setting('role',true) is distinct from 'service_role'\n    and not pg_has_role(session_user,current_user,'MEMBER')\n    and auth.uid() is distinct from source_owner then\n    raise exception using errcode='42501', message='This seller review is unavailable.';\n  end if;\n  if tg_op='UPDATE' and row(new.draft_id,new.agent_user_id,new.brokerage_id,new.seller_index,new.seller_name,new.seller_email,\n      new.seller_attested_at,new.seller_attested_name,new.review_content_revision,new.review_render_revision,new.revoked_at)\n    is not distinct from row(old.draft_id,old.agent_user_id,old.brokerage_id,old.seller_index,old.seller_name,old.seller_email,\n      old.seller_attested_at,old.seller_attested_name,old.review_content_revision,old.review_render_revision,old.revoked_at) then\n    return new;\n  end if;\n  target:=case when tg_op='DELETE' then old.draft_id else new.draft_id end;\n  perform 1 from public.hof_seller_disclosure_drafts where id=target for update;\n  if found and exists(select 1 from public.hof_disclosure_signing_reservations where disclosure_id=target) then\n    raise exception using errcode='23505', message='Retain the seller review used by this signing request.';\n  end if;\n  return case when tg_op='DELETE' then old else new end;\nend;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    },
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": true,
+      "signature": "hof_signing_private.guard_reserved_disclosure_update()",
+      "definition": "CREATE OR REPLACE FUNCTION hof_signing_private.guard_reserved_disclosure_update()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\ndeclare\n  reservation public.hof_disclosure_signing_reservations%rowtype;\nbegin\n  if current_setting('role',true) is distinct from 'service_role'\n    and not pg_has_role(session_user,current_user,'MEMBER')\n    and auth.uid() is distinct from old.agent_user_id then\n    raise exception using errcode='42501', message='This disclosure is unavailable.';\n  end if;\n  select * into reservation from public.hof_disclosure_signing_reservations where disclosure_id=old.id;\n  if found and (reservation.package_id is not null\n    or row(new.id,new.agent_user_id,new.brokerage_id,new.property_address,new.seller_names,new.buyer_names,\n      new.disclosure_source_id,new.water_source_id,new.disclosure_source_revision,new.water_source_revision,\n      new.response_data-'_hof_signature_delivery',new.water_rights_data,new.review_content_revision,\n      new.seller_review_attested,new.seller_review_attested_at,new.seller_review_attested_by,new.seller_review_render_revision,\n      new.signature_offer_id) is distinct from\n       row(old.id,old.agent_user_id,old.brokerage_id,old.property_address,old.seller_names,old.buyer_names,\n      old.disclosure_source_id,old.water_source_id,old.disclosure_source_revision,old.water_source_revision,\n      old.response_data-'_hof_signature_delivery',old.water_rights_data,old.review_content_revision,\n      old.seller_review_attested,old.seller_review_attested_at,old.seller_review_attested_by,old.seller_review_render_revision,\n      old.signature_offer_id)\n    or nullif(to_jsonb(new)->>'signature_packet_id','') is distinct from nullif(to_jsonb(old)->>'signature_packet_id','')) then\n    raise exception using errcode='23505', message='Retain the reviewed disclosure used by this signing request.';\n  end if;\n  return new;\nend;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    },
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": false,
+      "signature": "public.hof_disclosure_signing_reservation_schema_snapshot()",
+      "definition": "CREATE OR REPLACE FUNCTION public.hof_disclosure_signing_reservation_schema_snapshot()\n RETURNS jsonb\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog'\nAS $function$\n-- Catalog only: no application rows, keys or recipient information.\nwith base as (\n-- Read-only catalog snapshot. Never selects application rows or migration statements.\nwith target as (\n  select oid, relowner, relacl, relrowsecurity, relforcerowsecurity\n  from pg_catalog.pg_class\n  where oid = pg_catalog.to_regclass('public.hof_disclosure_signing_reservations')\n)\nselect jsonb_build_object(\n  'contract', 'hof-disclosure-signing-reservations-v1',\n  'exists', exists(select 1 from target),\n  'rls', (select jsonb_build_object('enabled', relrowsecurity, 'forced', relforcerowsecurity) from target),\n  'columns', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', a.attname, 'type', pg_catalog.format_type(a.atttypid, a.atttypmod),\n      'notNull', a.attnotnull, 'default', pg_catalog.pg_get_expr(d.adbin, d.adrelid),\n      'grants', coalesce((select jsonb_agg(jsonb_build_object(\n        'role', case when grantee = 0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(grantee) end,\n        'privilege', privilege_type, 'grantable', is_grantable\n      ) order by grantee, privilege_type) from pg_catalog.aclexplode(a.attacl)), '[]'::jsonb)\n    ) order by a.attnum)\n    from pg_catalog.pg_attribute a\n    left join pg_catalog.pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum\n    where a.attrelid = (select oid from target) and a.attnum > 0 and not a.attisdropped\n  ), '[]'::jsonb),\n  'constraints', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', conname, 'type', contype, 'validated', convalidated,\n      'definition', pg_catalog.pg_get_constraintdef(oid)\n    ) order by conname)\n    from pg_catalog.pg_constraint where conrelid = (select oid from target)\n  ), '[]'::jsonb),\n  'indexes', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', c.relname, 'valid', i.indisvalid, 'ready', i.indisready,\n      'definition', pg_catalog.pg_get_indexdef(i.indexrelid)\n    ) order by c.relname)\n    from pg_catalog.pg_index i join pg_catalog.pg_class c on c.oid = i.indexrelid\n    where i.indrelid = (select oid from target)\n  ), '[]'::jsonb),\n  'policies', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', polname, 'command', polcmd, 'permissive', polpermissive,\n      'roles', (select jsonb_agg(case when r = 0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(r) end\n                               order by r) from unnest(polroles) r),\n      'using', pg_catalog.pg_get_expr(polqual, polrelid),\n      'check', pg_catalog.pg_get_expr(polwithcheck, polrelid)\n    ) order by polname)\n    from pg_catalog.pg_policy where polrelid = (select oid from target)\n  ), '[]'::jsonb),\n  'permissions', (\n    select jsonb_object_agg(role_name, rights)\n    from (\n      select role_name, jsonb_object_agg(privilege, case when exists(select 1 from target)\n        then pg_catalog.has_table_privilege(role_name, (select oid from target), privilege)\n        else false end) rights\n      from (values ('anon'), ('authenticated'), ('service_role')) roles(role_name)\n      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) privileges(privilege)\n      group by role_name\n    ) role_rights\n  ),\n  'tableGrants', coalesce((\n    select jsonb_agg(jsonb_build_object('role', role_name, 'privilege', privilege_type,\n                                      'grantable', is_grantable) order by role_name, privilege_type)\n    from (\n      select case when grantee = 0 then 'PUBLIC' when grantee = relowner then 'TABLE_OWNER'\n                  else pg_catalog.pg_get_userbyid(grantee) end role_name,\n             privilege_type, is_grantable\n      from target cross join lateral pg_catalog.aclexplode(\n        coalesce(relacl, pg_catalog.acldefault('r', relowner))) acl\n    ) grants\n  ), '[]'::jsonb),\n  'publicGrants', coalesce((\n    select jsonb_agg(jsonb_build_object('privilege', privilege_type, 'grantable', is_grantable)\n                     order by privilege_type)\n    from target cross join lateral pg_catalog.aclexplode(\n      coalesce(relacl, pg_catalog.acldefault('r', relowner))) acl where grantee = 0\n  ), '[]'::jsonb)\n) as schema_snapshot\n)\n\nselect schema_snapshot || jsonb_build_object(\n  'routines', (select jsonb_agg(jsonb_build_object(\n    'signature', signature, 'exists', p.oid is not null, 'definer', p.prosecdef,\n    'path', p.proconfig, 'definition', pg_catalog.pg_get_functiondef(p.oid),\n    'permissions', (select jsonb_object_agg(role_name,\n       case when p.oid is null then false else pg_catalog.has_function_privilege(role_name,p.oid,'EXECUTE') end)\n       from (values ('anon'),('authenticated'),('service_role')) r(role_name)),\n    'publicExecute', exists(select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner)))\n       where grantee=0 and privilege_type='EXECUTE')\n  ) order by signature) from (values\n    ('public.hof_reserve_document_signing_sources(uuid,uuid,jsonb,jsonb)'),\n    ('hof_signing_private.guard_reserved_disclosure_update()'),\n    ('hof_signing_private.guard_reserved_disclosure_review()'),\n    ('public.hof_disclosure_signing_reservation_schema_snapshot()')\n  ) signatures(signature) left join pg_catalog.pg_proc p on p.oid=pg_catalog.to_regprocedure(signature)),\n  'guardTrigger', coalesce((select jsonb_agg(jsonb_build_object(\n      'name', tgname, 'enabled', tgenabled, 'definition', pg_catalog.pg_get_triggerdef(oid)\n    ) order by tgname) from pg_catalog.pg_trigger\n    where ((tgrelid=pg_catalog.to_regclass('public.hof_seller_disclosure_drafts')\n        and tgname='hof_reserved_disclosure_update_guard')\n        or (tgrelid=pg_catalog.to_regclass('public.hof_seller_disclosure_review_links')\n          and tgname='hof_reserved_disclosure_review_guard')) and not tgisinternal), '[]'::jsonb),\n  'privateSchema', jsonb_build_object(\n    'anonUsage', pg_catalog.has_schema_privilege('anon','hof_signing_private','USAGE'),\n    'authenticatedUsage', pg_catalog.has_schema_privilege('authenticated','hof_signing_private','USAGE'),\n    'serviceUsage', pg_catalog.has_schema_privilege('service_role','hof_signing_private','USAGE'),\n    'serviceCreate', pg_catalog.has_schema_privilege('service_role','hof_signing_private','CREATE'),\n    'publicUsage', exists(select 1 from pg_catalog.pg_namespace n cross join lateral\n      pg_catalog.aclexplode(coalesce(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a\n      where n.nspname='hof_signing_private' and a.grantee=0 and a.privilege_type='USAGE')\n  )\n) as schema_snapshot from base;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    },
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": false,
+      "signature": "public.hof_reserve_document_signing_sources(uuid,uuid,jsonb,jsonb)",
+      "definition": "CREATE OR REPLACE FUNCTION public.hof_reserve_document_signing_sources(p_agent_user_id uuid, p_package_id uuid, p_agreements jsonb, p_disclosures jsonb)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog'\nAS $function$\ndeclare\n  item jsonb;\n  ids uuid[];\n  previous_ids uuid[];\n  draft public.hof_seller_disclosure_drafts%rowtype;\n  package public.hof_custom_document_packages%rowtype;\n  reservation public.hof_disclosure_signing_reservations%rowtype;\n  locked_count integer := 0;\n  expected_version timestamptz;\n  expected_review uuid;\n  expected_render text;\nbegin\n  if p_agent_user_id is null\n    or jsonb_typeof(p_agreements) is distinct from 'array'\n    or jsonb_typeof(p_disclosures) is distinct from 'array' then\n    raise exception using errcode='22023', message='Invalid signing source selection.';\n  end if;\n  if jsonb_array_length(p_agreements)+jsonb_array_length(p_disclosures) not between 1 and 8\n    or (p_package_id is null and jsonb_array_length(p_agreements)+jsonb_array_length(p_disclosures)<>1) then\n    raise exception using errcode='22023', message='Choose between one and eight saved forms.';\n  end if;\n  if p_package_id is not null then\n    select * into package from public.hof_custom_document_packages\n      where id=p_package_id and agent_user_id=p_agent_user_id\n        and status in ('draft','ready_for_review','failed') for update;\n    if not found then\n      raise exception using errcode='42501', message='This unsent package is unavailable.';\n    end if;\n    if jsonb_array_length(p_agreements)=0 and exists(\n      select 1 from public.hof_signing_source_reservations where package_id=p_package_id) then\n      raise exception using errcode='23505', message='Retain every reserved package source.';\n    end if;\n    if jsonb_array_length(p_disclosures)=0 and exists(\n      select 1 from public.hof_disclosure_signing_reservations where package_id=p_package_id) then\n      raise exception using errcode='23505', message='Retain every reserved disclosure.';\n    end if;\n  end if;\n\n  -- Fixed type order: package, ordinary agreement UUIDs, disclosure UUIDs.\n  -- A later disclosure conflict rolls back the ordinary reservations too.\n  if jsonb_array_length(p_agreements)>0 then\n    perform public.hof_reserve_signing_sources(p_agent_user_id,p_package_id,p_agreements);\n  end if;\n  if jsonb_array_length(p_disclosures)=0 then return true; end if;\n\n  for item in select value from jsonb_array_elements(p_disclosures) loop\n    if jsonb_typeof(item) is distinct from 'object' then\n      raise exception using errcode='22023', message='Invalid disclosure review selection.';\n    end if;\n    if (select count(*) from jsonb_object_keys(item))<>4\n      or jsonb_typeof(item->'id') is distinct from 'string'\n      or jsonb_typeof(item->'updated_at') is distinct from 'string'\n      or jsonb_typeof(item->'review_content_revision') is distinct from 'string'\n      or jsonb_typeof(item->'review_render_revision') is distinct from 'string'\n      or length(item->>'review_render_revision') not between 1 and 200 then\n      raise exception using errcode='22023', message='Invalid disclosure review selection.';\n    end if;\n    perform (item->>'id')::uuid, (item->>'updated_at')::timestamptz,\n      (item->>'review_content_revision')::uuid;\n  end loop;\n  select array_agg((value->>'id')::uuid order by (value->>'id')::uuid) into ids\n    from jsonb_array_elements(p_disclosures);\n  if (select count(distinct value) from unnest(ids) value)<>cardinality(ids) then\n    raise exception using errcode='22023', message='Choose each disclosure only once.';\n  end if;\n  if p_package_id is not null then\n    if package.transaction_type<>'seller' then\n      raise exception using errcode='22023', message='Choose a seller package for seller disclosures.';\n    end if;\n    select array_agg(disclosure_id order by disclosure_id) into previous_ids\n      from public.hof_disclosure_signing_reservations where package_id=p_package_id;\n    if previous_ids is not null and previous_ids<>ids then\n      raise exception using errcode='23505', message='Retain every reserved disclosure.';\n    end if;\n  end if;\n  for draft in select * from public.hof_seller_disclosure_drafts\n    where id=any(ids) order by id for update loop\n    locked_count:=locked_count+1;\n  end loop;\n  if locked_count<>cardinality(ids) then\n    raise exception using errcode='42501', message='A saved disclosure is unavailable.';\n  end if;\n  for draft in select * from public.hof_seller_disclosure_drafts where id=any(ids) order by id loop\n    if draft.agent_user_id is distinct from p_agent_user_id then\n      raise exception using errcode='42501', message='A saved disclosure is unavailable.';\n    end if;\n    select (value->>'updated_at')::timestamptz,(value->>'review_content_revision')::uuid,\n      value->>'review_render_revision' into expected_version,expected_review,expected_render\n      from jsonb_array_elements(p_disclosures) where (value->>'id')::uuid=draft.id;\n    if draft.updated_at is distinct from expected_version\n      or draft.review_content_revision is distinct from expected_review\n      or draft.seller_review_render_revision is distinct from expected_render then\n      raise exception using errcode='40001', message='The disclosure changed after review.';\n    end if;\n    if not draft.seller_review_attested or jsonb_array_length(draft.seller_names) not between 1 and 2\n      or exists(select 1 from jsonb_array_elements_text(draft.seller_names) with ordinality s(name,idx)\n        where not exists(select 1 from public.hof_seller_disclosure_review_links l\n          where l.draft_id=draft.id and l.agent_user_id=draft.agent_user_id\n            and l.brokerage_id=draft.brokerage_id and l.seller_index=s.idx\n            and l.revoked_at is null and l.seller_attested_at is not null\n            and l.review_content_revision=draft.review_content_revision\n            and l.review_render_revision=draft.seller_review_render_revision\n            and lower(regexp_replace(btrim(l.seller_name),'\\s+',' ','g'))=lower(regexp_replace(btrim(s.name),'\\s+',' ','g'))\n            and lower(regexp_replace(btrim(l.seller_attested_name),'\\s+',' ','g'))=lower(regexp_replace(btrim(s.name),'\\s+',' ','g'))\n        )) then\n      raise exception using errcode='55000', message='Every seller must review the current disclosure.';\n    end if;\n    if p_package_id is not null and (\n      jsonb_array_length(draft.buyer_names)<>0\n      or (select jsonb_agg(regexp_replace(btrim(value),'\\s+',' ','g') order by idx)\n          from jsonb_array_elements_text(draft.seller_names) with ordinality s(value,idx))\n        is distinct from (select jsonb_agg(regexp_replace(btrim(value->>'name'),'\\s+',' ','g') order by idx)\n          from jsonb_array_elements(package.client_info->'parties') with ordinality p(value,idx))\n      or (nullif(btrim(package.client_info->>'propertyAddress'),'') is not null\n        and lower(regexp_replace(btrim(package.client_info->>'propertyAddress'),'\\s+',' ','g'))\n          <>lower(regexp_replace(btrim(draft.property_address),'\\s+',' ','g')))) then\n      raise exception using errcode='22023', message='Choose the same sellers and property without added buyer receipt signers.';\n    end if;\n    if nullif(to_jsonb(draft)->>'signature_offer_id','') is not null\n      or nullif(to_jsonb(draft)->>'signature_packet_id','') is not null then\n      raise exception using errcode='23505', message='This disclosure already belongs to another signing request.';\n    end if;\n    select * into reservation from public.hof_disclosure_signing_reservations where disclosure_id=draft.id;\n    if found then\n      if reservation.agent_user_id is distinct from p_agent_user_id\n        or reservation.package_id is distinct from p_package_id\n        or reservation.review_content_revision is distinct from expected_review\n        or reservation.review_render_revision is distinct from expected_render then\n        raise exception using errcode='23505', message='This disclosure already belongs to another signing request.';\n      end if;\n    else\n      if draft.status<>'draft' or (p_package_id is not null and (\n        draft.signwell_document_id is not null or draft.response_data ? '_hof_signature_delivery')) then\n        raise exception using errcode='23505', message='This disclosure already has a signing request.';\n      end if;\n      insert into public.hof_disclosure_signing_reservations\n        (disclosure_id,agent_user_id,package_id,source_updated_at,review_content_revision,review_render_revision)\n        values(draft.id,p_agent_user_id,p_package_id,expected_version,expected_review,expected_render);\n    end if;\n  end loop;\n  return true;\nend;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    }
+  ],
+  "constraints": [
+    {
+      "name": "hof_disclosure_signing_reservation_review_render_revision_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK (((length(review_render_revision) >= 1) AND (length(review_render_revision) <= 200)))"
+    },
+    {
+      "name": "hof_disclosure_signing_reservations_agent_user_id_fkey",
+      "type": "f",
+      "validated": true,
+      "definition": "FOREIGN KEY (agent_user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "hof_disclosure_signing_reservations_disclosure_id_fkey",
+      "type": "f",
+      "validated": true,
+      "definition": "FOREIGN KEY (disclosure_id) REFERENCES public.hof_seller_disclosure_drafts(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "hof_disclosure_signing_reservations_pkey",
+      "type": "p",
+      "validated": true,
+      "definition": "PRIMARY KEY (disclosure_id)"
+    }
+  ],
+  "permissions": {
+    "anon": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "service_role": {
+      "DELETE": false,
+      "INSERT": true,
+      "SELECT": true,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "authenticated": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    }
+  },
+  "tableGrants": [
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "UPDATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "SELECT"
+    }
+  ],
+  "guardTrigger": [
+    {
+      "name": "hof_reserved_disclosure_review_guard",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER hof_reserved_disclosure_review_guard BEFORE INSERT OR DELETE OR UPDATE ON public.hof_seller_disclosure_review_links FOR EACH ROW EXECUTE FUNCTION hof_signing_private.guard_reserved_disclosure_review()"
+    },
+    {
+      "name": "hof_reserved_disclosure_update_guard",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER hof_reserved_disclosure_update_guard BEFORE UPDATE ON public.hof_seller_disclosure_drafts FOR EACH ROW EXECUTE FUNCTION hof_signing_private.guard_reserved_disclosure_update()"
+    }
+  ],
+  "publicGrants": [],
+  "privateSchema": {
+    "anonUsage": false,
+    "publicUsage": false,
+    "serviceUsage": true,
+    "serviceCreate": false,
+    "authenticatedUsage": false
+  }
+}

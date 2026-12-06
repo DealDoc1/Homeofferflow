@@ -12,6 +12,9 @@ import uuid
 import base64
 import hashlib
 import json
+import re
+
+from lib.signwell_completion_controls import namespace_completion_controls
 
 
 MIN_PACKAGE_DOCUMENTS = 1
@@ -23,6 +26,7 @@ BUYER_SELLER_FORMS = frozenset({
 })
 SELLER_ONLY_FORMS = frozenset({"TREC-62-0"})
 BUYER_ONLY_FORMS = frozenset({"TREC-38-8"})
+LISTING_FORMS = frozenset({"TXR-1101", "TXR-1102"})
 CLIENT_FORMS = frozenset({"TXR-1501", "TXR-1506", "TXR-1507", "TXR-1508"})
 
 
@@ -51,7 +55,18 @@ def prepared_document_codes(draft):
     """Describe a saved form's actual contents without returning private terms."""
     code = draft.get("form_code")
     codes = [code]
+    if draft.get("_hof_source_kind") == "seller_disclosure":
+        if code != "TREC-55-1":
+            raise ValueError("Choose a supported seller disclosure.")
+        return codes + (["TREC-61-0"] if draft.get("water_source_id") else [])
     data = draft.get("agreement_data") or {}
+    if code in LISTING_FORMS:
+        addenda = data.get("addenda", [])
+        if not isinstance(addenda, list) or any(not isinstance(value, str) for value in addenda):
+            raise ValueError("Review the listing’s related-document checklist before adding it.")
+        if "A" in addenda:
+            codes.append("IABS")
+        return codes
     package = data.get("document_package")
     if package is None:
         return codes
@@ -125,7 +140,7 @@ def _party_group(draft):
         return "seller", _validated_names(draft), ()
     if form_code in BUYER_ONLY_FORMS:
         return "buyer", _validated_names(draft), ()
-    if form_code in CLIENT_FORMS:
+    if form_code in CLIENT_FORMS | LISTING_FORMS:
         return "client", _validated_names(draft), ()
     raise ValueError(f"{form_code or 'A selected document'} is not available in a custom package.")
 
@@ -167,7 +182,9 @@ def validate_draft_set(drafts, requested_ids, *, sendable_form_codes, minimum_do
         raise ValueError("One or more selected documents are not available for signature.")
     if "TXR-1501" in codes and "TXR-1507" in codes:
         raise ValueError("Choose one representation agreement: TXR-1501 or TXR-1507.")
-    if "TXR-1508" in codes and ("TXR-1501" in codes or "TXR-1507" in codes):
+    if len(set(codes) & ({"TXR-1501", "TXR-1507"} | LISTING_FORMS)) > 1:
+        raise ValueError("Choose one representation or listing agreement per package.")
+    if "TXR-1508" in codes and (set(codes) & ({"TXR-1501", "TXR-1507"} | LISTING_FORMS)):
         raise ValueError("An unrepresented showing form cannot be combined with a representation agreement.")
     groups = {_party_group(item) for item in ordered}
     if len(groups) != 1:
@@ -251,6 +268,10 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
     files = []
     field_groups = []
     revisions = []
+    checkbox_groups = []
+    conditional_rules = []
+    field_ids = set()
+    group_names = set()
     for item in documents:
         if not isinstance(item, dict):
             raise ValueError("One of the prepared documents is unavailable.")
@@ -263,6 +284,25 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
             raise ValueError("A prepared document could not be rendered as a PDF.")
         if not isinstance(fields, list) or not fields or any(not isinstance(field, dict) for field in fields):
             raise ValueError("A prepared document has an incomplete source-specific signing map.")
+        local_ids = [field.get("api_id") for field in fields]
+        if (any(not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,180}", value)
+                for value in local_ids)
+                or len(set(local_ids)) != len(local_ids) or field_ids.intersection(local_ids)):
+            raise ValueError("Each signing field needs a unique identifier across this package.")
+        field_ids.update(local_ids)
+        recipient_ids = {str(field.get("recipient_id") or "") for field in fields}
+        groups, rules = namespace_completion_controls(
+            [fields], item.get("checkbox_groups", []), item.get("conditional_rules", []),
+            {value: value for value in recipient_ids}, recipient_ids,
+        )
+        names = {group["group_name"] for group in groups}
+        if group_names.intersection(names):
+            raise ValueError("Each checkbox requirement needs a unique name across this package.")
+        group_names.update(names)
+        checkbox_groups.extend(groups)
+        conditional_rules.extend(rules)
+        if len(conditional_rules) > 10:
+            raise ValueError("This package exceeds the signing service’s conditional-rule limit.")
         codes.append(code)
         label = code.replace("-", "_")
         files.append({"name": f"HomeOfferFlow_{label}.pdf", "file_base64": base64.b64encode(content).decode("ascii")})
@@ -272,7 +312,7 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
     recipients, fields_by_file = combine_signing_plan(recipient_groups, field_groups)
     if not isinstance(test_mode, bool):
         raise ValueError("The signing environment must be selected by the server.")
-    return {
+    payload = {
         "test_mode": test_mode,
         "draft": True,
         "reminders": True,
@@ -298,3 +338,17 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
             "test_mode": str(test_mode).lower(),
         },
     }
+    # Omit empty controls: the provider rejects an empty checkbox_groups key.
+    # Bind nonempty controls in existing tracked-delivery metadata without
+    # changing fingerprints for previously supported packages with no controls.
+    controls = {}
+    if checkbox_groups:
+        controls["checkbox_groups"] = checkbox_groups
+    if conditional_rules:
+        controls["conditional_rules"] = conditional_rules
+    if controls:
+        payload.update(controls)
+        payload["metadata"]["completion_controls_sha256"] = hashlib.sha256(
+            json.dumps(controls, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest()
+    return payload

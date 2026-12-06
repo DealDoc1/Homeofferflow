@@ -252,7 +252,8 @@ class CustomPackagePreviewTests(unittest.TestCase):
             "version": 3, "updated_at": "2026-10-28T12:00:00Z",
             "signwell_document_id": None, "signwell_delivery_journal": None,
         }
-        agreements = [{"source_revision": "revision-1"}]
+        agreements = [{"id": "11111111-1111-4111-8111-111111111111", "source_revision": "revision-1",
+                       "updated_at": "2026-10-28T12:00:00Z"}]
         payload = {"metadata": {"form_codes": ["TXR-1507"]}, "recipients": [{"email": "alex@example.test"}]}
         delivery = {"document_id": "provider-private-id", "document": {"status": "sent"},
                     "state": "sent", "message": "Signature request sent.", "recovered": False}

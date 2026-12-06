@@ -24,12 +24,19 @@ class DeliveryFixture:
                       'signwell_delivery_journal' if table == 'hof_custom_document_packages' else 'response_data')
         self.row = {'id': '22222222-2222-4222-8222-222222222222', 'status': 'draft',
                     'updated_at': '2026-09-15T10:00:00+00:00', self.field: {'answer': 'yes'}}
+        if table == 'hof_seller_disclosure_drafts':
+            self.row.update(review_content_revision='44444444-4444-4444-8444-444444444444',
+                            seller_review_render_revision='fictional-reviewed-render-v1')
         if table == 'hof_custom_document_packages':
             self.row.update(version=4, content_fingerprint=None, signwell_status=None)
         self.payload = {'draft': True, 'apply_signing_order': False, 'metadata': {'record': self.row['id']},
                         'recipients': [{'id': '1', 'email': 'signer@example.com', 'name': 'Signer'}],
                         'fields': [[{'api_id': 'signature', 'recipient_id': '1'}]]}
         self.context = {'owner': USER['id'], 'record': self.row['id'], 'source_revision': 'v1'}
+        if table == 'hof_custom_document_packages':
+            self.context['signing_sources'] = [{'id': '33333333-3333-4333-8333-333333333333',
+                                                'updated_at': self.row['updated_at']}]
+        self.source_reservations = 0
         self.documents = {}
         self.creates = 0
         self.sends = 0
@@ -48,6 +55,11 @@ class DeliveryFixture:
         return self.response(self.documents[url.rsplit('/', 1)[-1]])
 
     async def post(self, url, *, json, **kwargs):
+        if url.endswith(('/rpc/hof_reserve_signing_sources', '/rpc/hof_reserve_document_signing_sources')):
+            self.source_reservations += 1
+            self.test.assertEqual(json['p_agent_user_id'], USER['id'])
+            self.test.assertEqual(json['p_package_id'], self.row['id'] if self.table == 'hof_custom_document_packages' else None)
+            return self.response(True)
         if not url.endswith('/send'):
             self.creates += 1
             doc_id = f'doc-{self.creates}'

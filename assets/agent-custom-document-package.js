@@ -28,7 +28,24 @@
     'TREC-38-8': ['hofOpenTrec388Draft', 'relationships'], 'TREC-39-11': ['hofOpenTrec3911Draft', 'relationships'],
     'TREC-55-1': ['openSellerDisclosureDraftWorkspace', 'seller'], 'TREC-61-0': ['openSellerDisclosureDraftWorkspace', 'seller'],
   };
-  const prefillableFormCodes = new Set(['TXR-1501', 'TXR-1506', 'TXR-1507']);
+  const prefillableFormCodes = new Set(['TXR-1501', 'TXR-1506', 'TXR-1507', 'TXR-1101', 'TXR-1102']);
+  function listingPackageReview(item) {
+    const packet = item?.listingPacket;
+    if (!packet) return '';
+    const section = (title, rows) => Array.isArray(rows) && rows.length
+      ? `<p><strong>${esc(title)}</strong></p><ul>${rows.map(text => `<li>${esc(text)}</li>`).join('')}</ul>` : '';
+    return section('Included with this listing', packet.included)
+      + section('Not included; prepare separately', packet.pending)
+      + (packet.otherDocuments ? `<p><strong>Other documents to prepare separately:</strong> ${esc(packet.otherDocuments)}</p>` : '')
+      + section('Remaining delivery steps', packet.remainingActions);
+  }
+  function preparedPackageSigningAvailability(item) {
+    const availability = item?.signingAvailability === undefined ? 'available' : item.signingAvailability;
+    if (availability === 'available') return { enabled: true, note: '' };
+    if (availability === 'this_package') return { enabled: true, note: 'Saved for this package’s signature request' };
+    if (availability === 'other_request') return { enabled: false, note: 'Already used in another signature request. Prepare a new copy.' };
+    return { enabled: false, note: 'Signing availability could not be confirmed. Refresh your saved forms.' };
+  }
   function preparedCandidateCodes(item) {
     return Array.isArray(item?.documentCodes) ? item.documentCodes : [item?.formCode];
   }
@@ -178,6 +195,8 @@
       details = 'Available separately; opens its own preparation and signing workflow';
     } else if (baseEnabled && missingRequirements.length) {
       details = `Requires ${missingRequirements.join(', ')} in the same package`;
+    } else if (item?.package_mode === 'reviewed_disclosure') {
+      details = 'Requires every seller’s current review; named buyer receipts use the separate disclosure workflow';
     } else if (item?.code === 'IABS') {
       details = iabsProfileStatus === 'available'
         ? 'Information only; appended after the selected forms without signature fields'
@@ -307,8 +326,8 @@
     }
   }
 
-  async function fetchPreparedPackageDrafts() {
-    const result = await readPackageData('list_agent_document_package_prepared_drafts');
+  async function fetchPreparedPackageDrafts(packageId, includeDisclosures = false) {
+    const result = await readPackageData('list_agent_document_package_prepared_drafts', { ...(packageId ? { packageId } : {}), ...(includeDisclosures ? { includeDisclosures: true } : {}) });
     if (!Array.isArray(result.drafts)) throw new Error('Saved forms response was incomplete.');
     return result.drafts;
   }
@@ -773,6 +792,9 @@
       let candidates = [];
       let validated = false;
       let selectedAgreementIds = [];
+      let selectedDisclosureIds = [];
+      const selectedSourceRequest = () => ({ packageId, agreementIds: selectedAgreementIds,
+        ...(selectedDisclosureIds.length ? { disclosureIds: selectedDisclosureIds } : {}) });
       let confirmedPackageFingerprint = null;
       let preparedSelectionRevision = 0;
       const reviewIsCurrent = revision => candidatesEl.isConnected && revision === preparedSelectionRevision;
@@ -793,7 +815,7 @@
       };
       const loadPreparedForms = async retryButton => {
         try {
-          const drafts = await fetchPreparedPackageDrafts();
+          const drafts = await fetchPreparedPackageDrafts(packageId, selectedForms.some(item => item.code === 'TREC-55-1'));
           if (!candidatesEl.isConnected) return;
           const restoreFocus = retryButton && document.activeElement === retryButton;
           const desiredCodes = new Set(selectedForms.map(item => item.code));
@@ -801,14 +823,21 @@
           candidates = drafts.filter(item => desiredCodes.has(item.formCode));
           candidatesEl.innerHTML = candidates.length ? candidates.map((item, index) => {
             const readyForThisClient = JSON.stringify(item.clientNames || []) === JSON.stringify(expectedNames);
+            const addressMatches = item.sourceKind !== 'seller_disclosure' || !savedClientInfo?.propertyAddress
+              || String(item.propertyAddress || '').trim().replace(/\s+/g, ' ').toLowerCase()
+                === String(savedClientInfo.propertyAddress).trim().replace(/\s+/g, ' ').toLowerCase();
             const fitsSelection = preparedCandidateCodes(item).every(code => desiredCodes.has(code));
             const form = selectedForms.find(selected => selected.code === item.formCode);
             const included = preparedCandidateCodes(item).filter(code => code !== item.formCode);
             const inclusionHint = included.length ? ` · Includes ${included.join(', ')}` : '';
-            const hint = !readyForThisClient ? 'Client names differ from this package'
+            const propertyHint = item.sourceKind === 'seller_disclosure' ? ' · ' + String(item.propertyAddress || '') : '';
+            const availability = preparedPackageSigningAvailability(item);
+            const hint = !availability.enabled ? availability.note
+              : !readyForThisClient ? 'Client names differ from this package'
+              : !addressMatches ? 'Property differs from this package'
               : !fitsSelection ? 'Includes documents outside this package selection'
-              : `${item.status} · ${expectedNames.join(' & ')}${inclusionHint}`;
-            return `<label class="hof-custom-package-option"><input type="checkbox" data-candidate-index="${index}" ${readyForThisClient && fitsSelection ? '' : 'disabled'}><span><strong>${esc(form?.name || item.formCode)}</strong><small>${esc(hint + preparedFormUpdatedLabel(item.updatedAt))}</small></span></label>`;
+              : `${(availability.note || item.status)} · ${expectedNames.join(' & ')}${inclusionHint}`;
+            return `<label class="hof-custom-package-option"><input type="checkbox" data-candidate-index="${index}" ${availability.enabled && readyForThisClient && addressMatches && fitsSelection ? '' : 'disabled'}><span><strong>${esc(form?.name || item.formCode)}</strong><small>${esc(hint + propertyHint + preparedFormUpdatedLabel(item.updatedAt))}</small></span></label>`;
           }).join('') : '<p>No saved forms match this package selection yet. Prepare a form above, save it, then return here.</p>';
           candidatesEl.querySelectorAll('input[type="checkbox"]').forEach(input => input.addEventListener('change', () => {
             if (input.checked) {
@@ -820,7 +849,7 @@
             }
             if (input.checked && candidatesEl.querySelectorAll('input[type="checkbox"]:checked').length > 8) input.checked = false;
             preparedSelectionRevision += 1;
-            validated = false; selectedAgreementIds = []; confirmedPackageFingerprint = null; previewDetails.hidden = true;
+            validated = false; selectedAgreementIds = []; selectedDisclosureIds = []; confirmedPackageFingerprint = null; previewDetails.hidden = true;
             previewButton.disabled = false; previewButton.textContent = 'Review signer details';
             sendButton.hidden = true; sendButton.disabled = true;
             previewDetails.innerHTML = ''; checkStatus.textContent = ''; updateCheck();
@@ -852,23 +881,27 @@
         if (checkButton.disabled) return;
         const revision = preparedSelectionRevision;
         const startedWithFocus = document.activeElement === checkButton;
-        const agreementIds = Array.from(candidatesEl.querySelectorAll('input[type="checkbox"]:checked'))
-          .map(input => candidates[Number(input.dataset.candidateIndex)]?.id).filter(Boolean);
+        const selectedCandidates = Array.from(candidatesEl.querySelectorAll('input[type="checkbox"]:checked'))
+          .map(input => candidates[Number(input.dataset.candidateIndex)]).filter(Boolean);
+        const agreementIds = selectedCandidates.filter(item => item.sourceKind !== 'seller_disclosure').map(item => item.id);
+        const disclosureIds = selectedCandidates.filter(item => item.sourceKind === 'seller_disclosure').map(item => item.id);
         checkButton.disabled = true; checkButton.textContent = 'Checking…';
         checkStatus.textContent = 'Checking ownership, client names, transaction roles, and brokerage…';
         try {
-          const result = await readPackageData('validate_agent_document_package_agreements', { packageId, agreementIds });
+          const result = await readPackageData('validate_agent_document_package_agreements', { packageId, agreementIds, ...(disclosureIds.length ? { disclosureIds } : {}) });
           if (!reviewIsCurrent(revision)) return;
           const confirmation = result.package;
           const confirmedIds = new Set(Array.isArray(confirmation?.agreements)
-            ? confirmation.agreements.map(item => item?.id) : []);
+            ? confirmation.agreements.map(item => (item?.sourceKind || 'agreement') + ':' + item?.id) : []);
           if (confirmation?.packageId !== packageId || confirmation?.compatible !== true ||
-              confirmation.agreements?.length !== agreementIds.length || confirmedIds.size !== agreementIds.length ||
-              !agreementIds.every(id => confirmedIds.has(id))) {
+              confirmation.agreements?.length !== selectedCandidates.length || confirmedIds.size !== selectedCandidates.length ||
+              !selectedCandidates.every(item => confirmedIds.has((item.sourceKind || 'agreement') + ':' + item.id))) {
             throw new Error('Could not confirm the checked forms.');
           }
           selectedAgreementIds = agreementIds;
-          checkStatus.textContent = `${agreementIds.length} saved ${agreementIds.length === 1 ? 'form is' : 'forms are'} compatible for this client. Review the signer details before sending.`;
+          selectedDisclosureIds = disclosureIds;
+          const count = selectedCandidates.length;
+          checkStatus.textContent = `${count} saved ${count === 1 ? 'form is' : 'forms are'} compatible for this client. Review the signer details before sending.`;
           validated = true;
         } catch (error) {
           if (!reviewIsCurrent(revision)) return;
@@ -880,7 +913,7 @@
         if (!validated && startedWithFocus && document.activeElement === document.body) checkButton.focus({ preventScroll: true });
       });
       previewButton.addEventListener('click', async () => {
-        if (!validated || !selectedAgreementIds.length || previewButton.disabled) return;
+        if (!validated || !(selectedAgreementIds.length + selectedDisclosureIds.length) || previewButton.disabled) return;
         const revision = preparedSelectionRevision;
         const startedWithFocus = document.activeElement === previewButton;
         previewDetails.hidden = true;
@@ -892,7 +925,7 @@
         checkStatus.textContent = 'Rechecking the approved source files and preparing their signer details…';
         try {
           const result = await readPackageData('preview_agent_document_package_signing', {
-            packageId, agreementIds: selectedAgreementIds,
+            ...selectedSourceRequest(),
           });
           if (!reviewIsCurrent(revision)) return;
           const preview = result.preview;
@@ -908,7 +941,7 @@
             : '<p>Signature sending is not enabled right now. Your package remains saved for review.</p>';
           const infoNote = (preview.informationDocuments || []).includes('IABS')
             ? '<p>Your saved IABS is included once as information-only pages. It has no signature fields.</p>' : '';
-          previewDetails.innerHTML = `<strong>Signer review</strong><ul>${preview.documents.map(item => `<li>${preparedCandidateCodes(item).filter(code => code !== 'IABS').map(code => esc(selectedForms.find(form => form.code === code)?.name || code)).join(' + ')} · ${item.fieldCount} signing fields</li>`).join('')}</ul>${infoNote}${sendingNote}<ul>${preview.recipients.map(item => `<li>${esc(item.name)} · ${esc(item.email)}</li>`).join('')}</ul><p>Saved packets keep their included documents together. Each file uses its current approved sources.</p>`;
+          previewDetails.innerHTML = `<strong>Signer review</strong><ul>${preview.documents.map(item => `<li>${preparedCandidateCodes(item).filter(code => code !== 'IABS').map(code => esc(selectedForms.find(form => form.code === code)?.name || code)).join(' + ')} · ${item.fieldCount} signing fields${listingPackageReview(item)}</li>`).join('')}</ul>${infoNote}${sendingNote}<ul>${preview.recipients.map(item => `<li>${esc(item.name)} · ${esc(item.email)}</li>`).join('')}</ul><p>Saved packets keep their included documents together. Each file uses its current approved sources.</p>`;
           confirmedPackageFingerprint = preview.packageFingerprint;
           previewDetails.hidden = false;
           sendButton.hidden = !preview.combinedSigningAvailable; sendButton.disabled = !preview.combinedSigningAvailable;
@@ -926,13 +959,13 @@
         previewButton.disabled = false; previewButton.textContent = 'Review signer details';
       });
       sendButton.addEventListener('click', async () => {
-        if (!validated || !selectedAgreementIds.length || !confirmedPackageFingerprint || sendButton.disabled) return;
+        if (!validated || !(selectedAgreementIds.length + selectedDisclosureIds.length) || !confirmedPackageFingerprint || sendButton.disabled) return;
         sendButton.disabled = true; sendButton.textContent = 'Sending…';
         const reviewControls = [...choices.querySelectorAll('button:enabled, input:enabled')];
         reviewControls.forEach(control => { control.disabled = true; });
         checkStatus.textContent = 'Sending the combined package and confirming its delivery status…';
         try {
-          const result = await api('send_agent_document_package', { packageId, agreementIds: selectedAgreementIds, confirmedPackageFingerprint });
+          const result = await api('send_agent_document_package', { ...selectedSourceRequest(), confirmedPackageFingerprint });
           if (!candidatesEl.isConnected) return;
           packageStatus = result.package.status; packageSignwellStatus = result.package.signwellStatus;
           checkStatus.textContent = result.package.message;
@@ -945,7 +978,7 @@
             previewDetails.hidden = true;
             sendButton.hidden = true;
             previewButton.disabled = false;
-            checkStatus.textContent = 'This package changed or is no longer available to send. Review its current documents and signer details again.';
+            checkStatus.textContent = safeError(error, 'This package changed or is no longer available to send. Review its current documents and signer details again.');
           } else {
             sendButton.disabled = false; sendButton.textContent = 'Retry this saved request';
           }
@@ -1066,20 +1099,20 @@
         if (item?.package_mode === 'separate_only') openForm(modal, transaction, item, null, null);
       }));
       let buyerStarter;
-      if (transaction === 'buyer' && !savedId && !preselected.length) {
+      if (['buyer', 'seller', 'landlord'].includes(transaction) && !savedId && !preselected.length) {
         const notice = items.find(item => item.code === 'TXR-1506');
         const canSelect = item => packageDocumentEligibility(item, transaction, iabsProfileStatus).enabled;
         const representationForms = items.filter(item =>
-          ['TXR-1501', 'TXR-1507'].includes(item.code) && canSelect(item));
+          (transaction === 'buyer' ? ['TXR-1501', 'TXR-1507'] : transaction === 'seller' ? ['TXR-1101'] : ['TXR-1102']).includes(item.code) && canSelect(item));
         if (canSelect(notice) && representationForms.length) {
           const starter = buyerStarter = document.createElement('fieldset');
           starter.className = 'hof-agreement-wide';
-          starter.innerHTML = '<legend>Start a buyer representation package</legend><p>Choose the agreement that fits your engagement. We’ll also select the consumer notice and your saved IABS if available.</p>';
+          starter.innerHTML = `<legend>Start a ${transaction === 'buyer' ? 'buyer representation' : transaction === 'seller' ? 'seller listing' : 'lease listing'} package</legend><p>We’ll select the agreement, consumer notice, and your saved IABS if available. Review the documents and complete the agreement terms.</p>`;
           for (const form of representationForms) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'btn-secondary';
-            button.textContent = form.code === 'TXR-1507' ? 'Start with short form' : 'Start with long form';
+            button.textContent = form.code === 'TXR-1507' ? 'Start with short form' : form.code === 'TXR-1501' ? 'Start with long form' : transaction === 'seller' ? 'Start seller packet' : 'Start lease listing packet';
             button.addEventListener('click', () => {
               const codes = [form.code, notice.code];
               const iabs = items.find(item => item.code === 'IABS');
@@ -1087,8 +1120,8 @@
               renderSelection(codes);
               continueButton.focus();
               status.textContent = codes.includes('IABS')
-                ? 'Buyer agreement, consumer notice, and saved IABS selected. Review your choices below.'
-                : 'Buyer agreement and consumer notice selected. Your saved IABS is unavailable. Review your choices below.';
+                ? 'Agreement, consumer notice, and saved IABS selected. Review your choices below.'
+                : 'Agreement and consumer notice selected. Your saved IABS is unavailable. Review your choices below.';
             });
             starter.appendChild(button);
           }

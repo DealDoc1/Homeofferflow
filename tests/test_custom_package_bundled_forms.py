@@ -49,7 +49,7 @@ class BundledCustomPackageTests(unittest.TestCase):
 
     def test_candidate_summary_includes_codes_without_private_source_or_version(self):
         row = self.agreement(True)
-        with patch.object(API, "_get", AsyncMock(return_value=[row])):
+        with patch.object(API, "_get", AsyncMock(side_effect=[[row], []])):
             summary = asyncio.run(API._list_agent_document_package_prepared_drafts({"id": "agent-7"}))[0]
         self.assertEqual(summary["documentCodes"], ["TXR-1507", "TXR-1506", "IABS"])
         self.assertNotIn("agreement_data", summary)

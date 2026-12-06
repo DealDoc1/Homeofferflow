@@ -1,4 +1,117 @@
+# Reviewed disclosure package integration — December 6, 2026
+
+The package-completion-controls-2026-12-04 checkout now connects TREC-55-1 and
+dependent TREC-61-0 to catalog selection, bounded current-review/availability
+discovery, authenticated additive disclosureIds APIs, shared-source composition,
+typed atomic reservation context and picker/review. Seller names, brokerage,
+water contents and property are rechecked; disclosure must match a selected
+listing even if package property is blank. Named buyer receipts stay separate.
+Source-specific PDF bytes/fields and simultaneous invitations are preserved;
+IABS is information-only once. Listing review accounts for the disclosure's
+separate file. Worker v253. Full candidate: 3,526 tests pass, 38 optional skips;
+12 focused integration tests and 51 Node checks pass. Final phone/desktop
+journeys and affected picker/review/send screenshots were reviewed with zero
+external/provider requests. No hosted SQL, signing invitations, push, charge or
+deployment. Next: actual-provider completion, coordinated schema readiness,
+exact-head CI, fresh cost/capacity and intentional canonical release. Older
+PR1497 CI does not cover this candidate. Four-launch accounting remains 1/4.
+Evidence: docs/release-evidence/custom-package-disclosure-integration-2026-12-06.md.
+
+# Disclosure signing protection checkpoint — December 5, 2026
+
+The package-completion-controls-2026-12-04 checkout now reserves reviewed
+disclosures before standalone provider creation/recovery and supports one atomic
+mixed agreement/disclosure reservation. CLI migration 20261206053319 checks
+current owner/version/per-seller proof and purchase/packet bindings; private
+guards retain package content and used proof while allowing standalone delivery
+lifecycle and review telemetry. Exact catalog readiness now covers both triggers,
+RPC/private function definitions and ACLs. 406 focused workflow tests pass
+(3 optional-source skips); 89 isolated PostgreSQL assertions include actual
+review/purchase migrations and real concurrent send/proof/edit/purchase races.
+No changed PDF geometry/UI, hosted write, provider request, push, charge or
+deployment. Catalog disclosure selection/composition remains unfinished, followed
+by actual-provider/coordinated-schema/final CI/full-suite/cost/canonical release
+checks. Four-launch accounting remains 1/4. Evidence:
+docs/release-evidence/disclosure-signing-reservations-2026-12-05.md.
+
 # Custom package production-base candidate — December 4, 2026
+
+## Reviewed disclosure component preparation — December 5, 2026
+
+Standalone disclosure sending and a new internal package-component adapter now
+reuse the same owner/per-seller-review/source-backed preparation. Seller-only
+components preserve blank buyer receipt fields and exact water/continuation
+maps; mismatched sellers/property, stale review, known requests and malformed
+answers refuse preparation. Typed source identity and stable content binding
+are local. 75 focused tests pass. Standalone creation/recovery payloads, contexts
+and request fingerprints match 103b09d6 exactly. No renderer geometry/UI change,
+new provider request or deployment. This does not yet enable disclosure package
+selection: typed disclosure reservations and owner selection/discovery must be
+wired before catalog enablement. See
+docs/release-evidence/reviewed-disclosure-package-preparation-2026-12-05.md.
+
+## Prepared-form availability checkpoint — December 5, 2026
+
+Package discovery now marks forms used in another signature request before
+selection, while allowing this package's own forms for recovery. Optional
+package context and additive tri-state availability preserve the API shape;
+other package/provider IDs and emails are never returned. One bounded,
+owner-filtered reservation query is used for up to 100 owned forms; failures
+refuse availability and retain the existing picker retry. Send still atomically
+rechecks reservations. 44 focused Python and 51 Node checks pass. Desktop/phone
+offline journeys and the actual disabled/current-package rows are visually
+reviewed; external/provider requests=0, worker v252. No migration or deployment.
+The preceding full-suite result is not an exact-head claim for this change.
+Next: disclosure owner-record adapter, then actual provider and coordinated
+schema/final-candidate/CI/cost/canonical release gates. See
+docs/release-evidence/prepared-package-signing-availability-2026-12-05.md.
+
+## Duplicate-send reservation checkpoint — December 5, 2026
+
+A new service-only atomic reservation prevents one saved agreement from being
+claimed by competing standalone/custom-package requests. Both fresh delivery
+and tracked recovery require confirmed reservation before contacting SignWell.
+Package sources are frozen; stale review, missing schema or conflict fails closed.
+CLI-generated migration 20261205030135 adds table/RPC/private guard and exact
+catalog snapshot. The release script checks columns/ACLs/routines/trigger/schema
+against the isolated-reviewed contract. 87 actual PostgreSQL assertions pass,
+including independent-session races and browser-role/ownership tests. API/schema
+full regression passes 3,500 tests (21 skips). A final small error-message/cache
+follow-up passes 25 focused checks and desktop/phone offline conflict/recovery
+journeys, visually reviewed; worker v251. No sanitizer rule broadening.
+Fresh hosted catalog read confirms package and reservation tables/RPCs absent.
+No schema writes, provider call, push or deployment. PR1497 remains older CI.
+Next: disclosure source adapter and early reserved-form discovery, then provider,
+coordinated schema, final-candidate CI/full suite, cost and canonical release.
+See docs/release-evidence/signing-source-reservations-2026-12-05.md.
+
+## Seller and lease listing package integration — December 4, 2026
+
+On the 2a17326e foundation, custom packages now accept saved TXR-1101/TXR-1102
+listings with consumer notice and owner/version-checked IABS. Existing assembled
+PDF/maps/controls and broker/associate plans are preserved. Review clearly lists
+included documents, pending separate work and remaining delivery steps. Seller/
+lease starters and name-only new-interview prefill are local, worker v250.
+Final full suite passes 3,490 tests (21 skips), with original blank listing and
+buyer sources supplied. Real-source API comparisons preserve every page stream
+and field across ordinary/single-broker/long-Unicode cases. 88 Node checks and
+both offline phone/desktop journeys pass; listing reviews visually inspected.
+No live send, schema change, push or deployment. PR1497 remains the older CI
+candidate. Disclosure adapters, source-draft reuse audit and release/provider/
+coordinated-schema/CI/cost/canonical gates remain. See
+docs/release-evidence/custom-package-listing-integration-2026-12-04.md.
+
+## Package completion-control foundation — December 4, 2026
+
+Independent local branch codex/package-completion-controls-dec4 starts from the
+CI-verified f73c2ea1 candidate. Its envelope retains source-specific checkbox and
+conditional requirements, rejects cross-document/signer references and duplicate
+identifiers, and binds nonempty controls to tracked request identity. Existing
+listing validation is shared; its output and empty-control package payloads match
+the prior revision. 102 focused tests pass (two optional private-source tests
+skipped). No changed PDF pages/UI or live requests. Listing adapters and combined
+catalog enablement remain unfinished; PR1497 stays unchanged. See
+docs/release-evidence/package-completion-controls-2026-12-04.md.
 
 ## Full candidate verification and schema gate — December 4, 2026
 

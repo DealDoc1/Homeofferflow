@@ -65,3 +65,16 @@ test('prefill is short lived and accepts only supported forms and client names',
   clock.now += 120_001;
   assert.deepEqual(Array.from(root.hofConsumeCustomPackageClientNames('TXR-1506')), []);
 });
+
+for (const [code, names] of [['TXR-1101', ['seller_one', 'seller_two']], ['TXR-1102', ['landlord_one', 'landlord_two']]]) {
+  test(`${code} prefills only blank names and consumes the handoff`, () => {
+    const { root } = load();
+    const fields = Object.fromEntries(names.map((name, i) => [name, { value: i ? 'Already entered' : '' }]));
+    const modal = { querySelector: selector => fields[selector.match(/\[name="([^"]+)"\]/)?.[1]] || null };
+    root.hofSetCustomPackageClientPrefill({ packageId:'listing-qa', formCode:code, clientNames:['QA First', 'QA Second'] });
+    root.hofApplyCustomPackageClientNames(modal, code, names);
+    assert.equal(fields[names[0]].value, 'QA First');
+    assert.equal(fields[names[1]].value, 'Already entered');
+    assert.deepEqual(Array.from(root.hofConsumeCustomPackageClientNames(code)), []);
+  });
+}
