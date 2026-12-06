@@ -1,3 +1,22 @@
+# Updated package candidate passes CI — December 6, 2026
+
+Draft PR1497 now has head 67860bb15e6793aeb4f4acfe9c64271f871b8fb6,
+identical tree b781eb1ec27f15a9b5511f4c5386a16f156acdbf to local implementation
+e1b6fdd4. CI47616296785 passes 3,526 tests (48 skips), golden PDFs, TXR signature
+geometry and Supabase preflight. PR remains draft; Supabase Preview is skipped.
+Fresh production/main remain a8e28221 / READY dpl_DsUi5rAne79PuYimLtPkCU4WW1f5.
+Git deployments are disabled and deployment history after the PR update is
+empty. Read-only capacity run47616347374 passes: 0/12 rolling-24h deployments;
+$0.03 infrastructure usage, $19.97 unconsumed and $3 reserved at 06:08:01 UTC.
+All package/reservation tables and snapshot/mixed RPCs are absent in production.
+No schema write/deployment/signing request/charge. Browser control is unavailable
+(fresh runtime has no browser handle; approved Chrome fallback timed out -1712).
+Retained fictional buyer QA receipt remains unconfirmed/created; no current
+provider status is inferred or resend/reset attempted. Authenticated provider
+completion remains required before coordinated schema/release/canonical checks.
+Four-launch accounting stays 1/4; continue independent safe work meanwhile.
+Evidence: docs/release-evidence/custom-package-candidate-ci-2026-12-06.md.
+
 # Reviewed disclosure package integration — December 6, 2026
 
 The package-completion-controls-2026-12-04 checkout now connects TREC-55-1 and
