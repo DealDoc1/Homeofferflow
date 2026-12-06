@@ -54,6 +54,7 @@ class DisclosurePackagePreparationTests(unittest.TestCase):
                     self.assertEqual([person['id'] for person in plan['recipients']], [str(i + 1) for i in range(sellers)])
                     self.assertEqual(plan['source_reference']['kind'], 'seller_disclosure')
                     self.assertEqual(plan['source_reference']['review_content_revision'], row['review_content_revision'])
+                    self.assertEqual(plan['source_reference']['review_render_revision'], row['seller_review_render_revision'])
                     self.assertEqual(len(plan['content_fingerprint']), 64)
                     self.assertIn('agent_user_id=eq.' + USER['id'], get.await_args.args[0])
                     self.assertIn('seller_review_attested=is.true', get.await_args.args[0])

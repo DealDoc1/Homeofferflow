@@ -17,9 +17,11 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 from scripts.check_custom_package_schema_snapshot import compare as compare_custom_package_schema
 from scripts.check_signing_source_schema_snapshot import compare as compare_signing_source_schema
+from scripts.check_disclosure_signing_schema_snapshot import compare as compare_disclosure_signing_schema
 
 CUSTOM_PACKAGE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/custom_document_package.schema.json"
 SIGNING_SOURCE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/signing_source_reservations.schema.json"
+DISCLOSURE_SIGNING_CONTRACT = REPO_ROOT / "scripts/qa/contracts/disclosure_signing_reservations.schema.json"
 
 
 EXPECTED_CONTRACT = "homeofferflow-release-schema-v2"
@@ -173,6 +175,19 @@ def fetch_readiness(url: str, service_key: str) -> dict:
                 payload['ready'] = False
                 payload['missing'] = [*(payload.get('missing') or []),
                     *('signing-sources:' + item for item in differences)]
+        if payload.get('ready') is True:
+            disclosure_probe = Request(
+                f"{url.rstrip('/')}/rest/v1/rpc/hof_disclosure_signing_reservation_schema_snapshot",
+                data=b'{}', headers=request_headers(service_key), method='POST',
+            )
+            with urlopen(disclosure_probe, timeout=30) as response:
+                disclosure_snapshot = json.load(response)
+            differences = compare_disclosure_signing_schema(
+                disclosure_snapshot, json.loads(DISCLOSURE_SIGNING_CONTRACT.read_text()))
+            if differences:
+                payload['ready'] = False
+                payload['missing'] = [*(payload.get('missing') or []),
+                    *('disclosure-signing:' + item for item in differences)]
     return payload
 
 

@@ -42,6 +42,8 @@ class SigningSourceSchemaTests(unittest.TestCase):
                 self.assertEqual(request.data, b'{}')
                 self.assertEqual(request.method, 'POST')
                 body = source_snapshot
+            elif endpoint == 'hof_disclosure_signing_reservation_schema_snapshot':
+                body = json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())
             elif endpoint == 'hof_custom_document_package_schema_snapshot':
                 body = json.loads(MODULE.CUSTOM_PACKAGE_CONTRACT.read_text())
             elif endpoint == 'hof_listing_workspace_creation_schema_ready': body = True
@@ -62,7 +64,7 @@ class SigningSourceSchemaTests(unittest.TestCase):
     def test_deployment_gate_requires_exact_reservation_contract(self):
         result, requests = self.probe(EXPECTED)
         self.assertTrue(result['ready'])
-        self.assertEqual(len(requests), 10)
+        self.assertEqual(len(requests), 11)
         for key in ('routines', 'guardTrigger', 'permissions', 'privateSchema'):
             changed = deepcopy(EXPECTED); changed[key] = None
             with self.subTest(key=key):

@@ -37,9 +37,19 @@ class SignwellSendContractTests(unittest.TestCase):
         client = AsyncMock()
 
         async def post(url, *, json, **kwargs):
-            if url.endswith('/rpc/hof_reserve_signing_sources'):
+            if url.endswith(('/rpc/hof_reserve_signing_sources', '/rpc/hof_reserve_document_signing_sources')):
                 self.assertEqual(json['p_agent_user_id'], USER['id'])
                 self.assertIsNone(json['p_package_id'])
+                if kind == 'disclosure':
+                    self.assertTrue(url.endswith('/rpc/hof_reserve_document_signing_sources'))
+                    self.assertEqual(json['p_agreements'], [])
+                    self.assertEqual(json['p_disclosures'], [{
+                        'id': RECORD_ID, 'updated_at': record['updated_at'],
+                        'review_content_revision': record['review_content_revision'],
+                        'review_render_revision': RENDER_REVISION,
+                    }])
+                else:
+                    self.assertEqual(json['p_sources'], [{'id': RECORD_ID, 'updated_at': record['updated_at']}])
                 return SimpleNamespace(status_code=200, json=lambda: True)
             if url.endswith('/send'):
                 calls.append('send')

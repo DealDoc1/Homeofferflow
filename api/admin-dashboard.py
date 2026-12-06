@@ -6402,7 +6402,8 @@ async def _prepare_owned_seller_disclosure_package_document(user, draft_id, clie
         "content_fingerprint": content_fingerprint(draft, plan["render_context"], plan["fields"]),
         "source_reference": {"kind": "seller_disclosure", "id": draft["id"],
                              "updated_at": draft["updated_at"],
-                             "review_content_revision": draft["review_content_revision"]},
+                             "review_content_revision": draft["review_content_revision"],
+                             "review_render_revision": draft["seller_review_render_revision"]},
     }
 
 
@@ -7160,39 +7161,66 @@ def _tracked_signature_journal(record, data_field="agreement_data"):
 
 async def _reserve_owned_signing_sources(user, table, record, context):
     """Reserve saved forms atomically before any provider creation or recovery."""
+    disclosures = []
     if table == "hof_standalone_agreements":
         sources = [{"id": record.get("id"), "updated_at": record.get("updated_at")}]
         package_id = None
+    elif table == "hof_seller_disclosure_drafts":
+        sources = []
+        disclosures = [{"id": record.get("id"), "updated_at": record.get("updated_at"),
+                        "review_content_revision": record.get("review_content_revision"),
+                        "review_render_revision": record.get("seller_review_render_revision")}]
+        package_id = None
     elif table == "hof_custom_document_packages":
         sources = context.get("signing_sources")
+        disclosures = context.get("disclosure_signing_sources", [])
         package_id = record.get("id")
     else:
         return
-    if (not isinstance(sources, list) or not 1 <= len(sources) <= 8
+    if (not isinstance(sources, list) or not isinstance(disclosures, list)
+            or not 1 <= len(sources) + len(disclosures) <= 8
             or any(not isinstance(item, dict) or set(item) != {"id", "updated_at"}
                    or not isinstance(item.get("updated_at"), str) or not item["updated_at"]
-                   for item in sources)):
+                   for item in sources)
+            or any(not isinstance(item, dict)
+                   or set(item) != {"id", "updated_at", "review_content_revision", "review_render_revision"}
+                   or not isinstance(item.get("updated_at"), str) or not item["updated_at"]
+                   or not isinstance(item.get("review_render_revision"), str)
+                   or not 1 <= len(item["review_render_revision"]) <= 200
+                   for item in disclosures)):
         raise signwell_delivery.DeliveryPending("The saved form versions could not be confirmed. Reopen the document review before sending.")
     try:
         owner = str(uuid.UUID(str(user.get("id") or "")))
         normalized_package = str(uuid.UUID(str(package_id))) if package_id is not None else None
         normalized_sources = [{"id": str(uuid.UUID(str(item["id"]))), "updated_at": item["updated_at"]}
                               for item in sources]
-        if len({item["id"] for item in normalized_sources}) != len(normalized_sources):
+        normalized_disclosures = [
+            {"id": str(uuid.UUID(str(item["id"]))), "updated_at": item["updated_at"],
+             "review_content_revision": str(uuid.UUID(str(item["review_content_revision"]))),
+             "review_render_revision": item["review_render_revision"]} for item in disclosures]
+        if (len({item["id"] for item in normalized_sources}) != len(normalized_sources)
+                or len({item["id"] for item in normalized_disclosures}) != len(normalized_disclosures)):
             raise ValueError()
     except (TypeError, ValueError, AttributeError):
         raise signwell_delivery.DeliveryPending("The saved signing forms could not be confirmed. Reopen their review before sending.") from None
+    if normalized_disclosures:
+        rpc = "hof_reserve_document_signing_sources"
+        request = {"p_agent_user_id": owner, "p_package_id": normalized_package,
+                   "p_agreements": normalized_sources, "p_disclosures": normalized_disclosures}
+    else:
+        rpc = "hof_reserve_signing_sources"
+        request = {"p_agent_user_id": owner, "p_package_id": normalized_package,
+                   "p_sources": normalized_sources}
     try:
         async with httpx.AsyncClient(timeout=12) as client:
-            response = await client.post(f"{SUPABASE_URL}/rest/v1/rpc/hof_reserve_signing_sources",
-                headers=_headers(), json={"p_agent_user_id": owner, "p_package_id": normalized_package,
-                                          "p_sources": normalized_sources})
+            response = await client.post(f"{SUPABASE_URL}/rest/v1/rpc/{rpc}",
+                headers=_headers(), json=request)
         if response.status_code >= 300:
             try:
                 code = response.json().get("code")
             except (ValueError, TypeError, AttributeError):
                 code = None
-            if code == "40001":
+            if code in {"40001", "55000"}:
                 raise signwell_delivery.DeliveryMismatch("Please review the current forms before sending. A saved form changed after your last review.")
             if response.status_code == 409 or code in {"23505", "42501"}:
                 raise signwell_delivery.DeliveryMismatch("Please open the form’s existing signing request or prepare a new copy. This form is already reserved or unavailable.")

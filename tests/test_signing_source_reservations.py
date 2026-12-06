@@ -98,6 +98,65 @@ class SigningSourceReservationTests(unittest.TestCase):
             self.run_fixture(f, f.deliver)
         f.client.post.assert_not_awaited()
 
+    def test_disclosure_reservation_precedes_creation_and_recovery(self):
+        f = self.fixture('hof_seller_disclosure_drafts')
+        f.failure = 'rejected'
+        with self.assertRaises(MODULE.signwell_delivery.DeliveryUnsent):
+            self.run_fixture(f, f.deliver)
+        request = f.client.post.await_args_list[0]
+        self.assertTrue(request.args[0].endswith('/rpc/hof_reserve_document_signing_sources'))
+        self.assertEqual(request.kwargs['json']['p_agreements'], [])
+        source = request.kwargs['json']['p_disclosures'][0]
+        self.assertEqual(source['id'], f.row['id'])
+        self.assertEqual(source['review_content_revision'], f.row['review_content_revision'])
+        self.assertEqual(source['review_render_revision'], f.row['seller_review_render_revision'])
+        reads, writes = f.client.get.await_count, f.client.patch.await_count
+        async def reject(url, **kwargs):
+            self.assertTrue(url.endswith('/rpc/hof_reserve_document_signing_sources'))
+            return f.response({'code': '55000', 'message': 'PRIVATE review'}, 409)
+        f.client.post.side_effect = reject
+        with self.assertRaises(MODULE.signwell_delivery.DeliveryMismatch) as caught:
+            self.run_fixture(f, f.deliver)
+        self.assertNotIn('PRIVATE', str(caught.exception))
+        self.assertEqual((f.creates, f.sends), (1, 1))
+        self.assertEqual((f.client.get.await_count, f.client.patch.await_count), (reads, writes))
+
+    def test_mixed_sources_share_one_atomic_request_and_allow_cross_table_uuid(self):
+        f = self.fixture()
+        f.context['disclosure_signing_sources'] = [{
+            **f.context['signing_sources'][0],
+            'review_content_revision': '44444444-4444-4444-8444-444444444444',
+            'review_render_revision': 'fictional-render-v1',
+        }]
+        self.assertEqual(self.run_fixture(f, f.deliver)['state'], 'sent')
+        request = f.client.post.await_args_list[0].kwargs['json']
+        self.assertEqual(request['p_agreements'], f.context['signing_sources'])
+        self.assertEqual(request['p_disclosures'], f.context['disclosure_signing_sources'])
+        self.assertEqual(f.source_reservations, 1)
+
+    def test_disclosure_failure_and_malformed_versions_never_reach_provider(self):
+        for status, body, error in (
+            (409, {'code': '23505'}, MODULE.signwell_delivery.DeliveryMismatch),
+            (400, {'code': '55000'}, MODULE.signwell_delivery.DeliveryMismatch),
+            (404, {}, MODULE.signwell_delivery.DeliveryPending),
+            (200, False, MODULE.signwell_delivery.DeliveryPending),
+        ):
+            f = self.fixture('hof_seller_disclosure_drafts')
+            f.client.post.side_effect = lambda *args, **kwargs: f.response(body, status)
+            with self.subTest(status=status), self.assertRaises(error):
+                self.run_fixture(f, f.deliver)
+            self.assertEqual((f.creates, f.sends), (0, 0))
+            f.client.get.assert_not_awaited()
+            f.client.patch.assert_not_awaited()
+        for revision, render in [(None, 'v1'), ('bad', 'v1'),
+                                 ('44444444-4444-4444-8444-444444444444', ''),
+                                 ('44444444-4444-4444-8444-444444444444', 'x' * 201)]:
+            f = self.fixture('hof_seller_disclosure_drafts')
+            f.row.update(review_content_revision=revision, seller_review_render_revision=render)
+            with self.subTest(revision=revision, render=render), self.assertRaises(MODULE.signwell_delivery.DeliveryPending):
+                self.run_fixture(f, f.deliver)
+            f.client.post.assert_not_awaited()
+
 
 if __name__ == '__main__':
     unittest.main()

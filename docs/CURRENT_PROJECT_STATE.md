@@ -1,3 +1,20 @@
+# Disclosure signing protection checkpoint — December 5, 2026
+
+The package-completion-controls-2026-12-04 checkout now reserves reviewed
+disclosures before standalone provider creation/recovery and supports one atomic
+mixed agreement/disclosure reservation. CLI migration 20261206053319 checks
+current owner/version/per-seller proof and purchase/packet bindings; private
+guards retain package content and used proof while allowing standalone delivery
+lifecycle and review telemetry. Exact catalog readiness now covers both triggers,
+RPC/private function definitions and ACLs. 406 focused workflow tests pass
+(3 optional-source skips); 89 isolated PostgreSQL assertions include actual
+review/purchase migrations and real concurrent send/proof/edit/purchase races.
+No changed PDF geometry/UI, hosted write, provider request, push, charge or
+deployment. Catalog disclosure selection/composition remains unfinished, followed
+by actual-provider/coordinated-schema/final CI/full-suite/cost/canonical release
+checks. Four-launch accounting remains 1/4. Evidence:
+docs/release-evidence/disclosure-signing-reservations-2026-12-05.md.
+
 # Custom package production-base candidate — December 4, 2026
 
 ## Reviewed disclosure component preparation — December 5, 2026
