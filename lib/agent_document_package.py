@@ -55,6 +55,10 @@ def prepared_document_codes(draft):
     """Describe a saved form's actual contents without returning private terms."""
     code = draft.get("form_code")
     codes = [code]
+    if draft.get("_hof_source_kind") == "seller_disclosure":
+        if code != "TREC-55-1":
+            raise ValueError("Choose a supported seller disclosure.")
+        return codes + (["TREC-61-0"] if draft.get("water_source_id") else [])
     data = draft.get("agreement_data") or {}
     if code in LISTING_FORMS:
         addenda = data.get("addenda", [])

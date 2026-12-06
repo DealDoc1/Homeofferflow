@@ -22,6 +22,8 @@ def validate_package_draft(draft, client_names, property_address=None):
     data = draft.get('response_data')
     if not isinstance(data, dict) or not isinstance(draft.get('water_rights_data'), dict):
         raise ValueError('Please reopen the saved disclosure answers before adding it to a package.')
+    if draft.get('signature_offer_id') or draft.get('signature_packet_id'):
+        raise PermissionError('Please open the existing disclosure signing request or prepare a new copy.')
     if draft.get('signwell_document_id') or (isinstance(data, dict) and JOURNAL_KEY in data):
         raise PermissionError('Please open the existing disclosure signing request or prepare a new copy.')
     if _names(draft.get('seller_names')) != _names(client_names):

@@ -1,3 +1,22 @@
+# Reviewed disclosure package integration — December 6, 2026
+
+The package-completion-controls-2026-12-04 checkout now connects TREC-55-1 and
+dependent TREC-61-0 to catalog selection, bounded current-review/availability
+discovery, authenticated additive disclosureIds APIs, shared-source composition,
+typed atomic reservation context and picker/review. Seller names, brokerage,
+water contents and property are rechecked; disclosure must match a selected
+listing even if package property is blank. Named buyer receipts stay separate.
+Source-specific PDF bytes/fields and simultaneous invitations are preserved;
+IABS is information-only once. Listing review accounts for the disclosure's
+separate file. Worker v253. Full candidate: 3,526 tests pass, 38 optional skips;
+12 focused integration tests and 51 Node checks pass. Final phone/desktop
+journeys and affected picker/review/send screenshots were reviewed with zero
+external/provider requests. No hosted SQL, signing invitations, push, charge or
+deployment. Next: actual-provider completion, coordinated schema readiness,
+exact-head CI, fresh cost/capacity and intentional canonical release. Older
+PR1497 CI does not cover this candidate. Four-launch accounting remains 1/4.
+Evidence: docs/release-evidence/custom-package-disclosure-integration-2026-12-06.md.
+
 # Disclosure signing protection checkpoint — December 5, 2026
 
 The package-completion-controls-2026-12-04 checkout now reserves reviewed

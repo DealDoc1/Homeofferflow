@@ -44,6 +44,11 @@ async function runViewport(viewport) {
   const candidates = () => ids.map((id, i) => ({ id, formCode: [draft.documents.find(code => !['IABS', 'TXR-1506'].includes(code)), 'TXR-1506'][i],
     documentCodes: [[draft.documents.find(code => !['IABS', 'TXR-1506'].includes(code))], ['TXR-1506']][i], clientNames: draft.clientInfo.parties.map(p => p.name),
     status: 'draft', signingAvailability: i === 0 ? 'this_package' : 'available', updatedAt: '2026-12-04T12:00:00Z' }));
+  const disclosureCandidates = () => draft.documents.includes('TREC-55-1') ? [{
+    id: ids[0], sourceKind: 'seller_disclosure', formCode: 'TREC-55-1',
+    documentCodes: ['TREC-55-1', 'TREC-61-0'], clientNames: draft.clientInfo.parties.map(p => p.name),
+    propertyAddress: '100 Fictional QA Lane', status: 'draft', signingAvailability: 'available',
+    updatedAt: '2026-12-06T00:00:00Z' }] : [];
   await page.route('**/*', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -68,18 +73,31 @@ async function runViewport(viewport) {
         result = { draft };
       } else if (action === 'get_agent_document_package_draft') result = { draft };
       else if (action === 'list_agent_document_package_prepared_drafts') {
-        assert.deepEqual(Object.keys(body).sort(), ['action', 'packageId']);
+        assert.deepEqual(Object.keys(body).sort(), draft.documents.includes('TREC-55-1')
+          ? ['action', 'includeDisclosures', 'packageId'] : ['action', 'packageId']);
         assert.equal(body.packageId, draft.id);
         result = { drafts: [...candidates(), { ...candidates()[0],
-          id: '33333333-3333-4333-8333-333333333333', signingAvailability: 'other_request' }] };
+          id: '33333333-3333-4333-8333-333333333333', signingAvailability: 'other_request' },
+          ...disclosureCandidates(), ...disclosureCandidates().map(row => ({...row,
+            id:'44444444-4444-4444-8444-444444444444',propertyAddress:'200 Different QA Lane',clientNames:['Another QA Seller']}))] };
       }
-      else if (action === 'validate_agent_document_package_agreements') result = { package: {
-        packageId: draft.id, compatible: true, agreements: candidates(), combinedSigningAvailable: true, sent: false } };
+      else if (action === 'validate_agent_document_package_agreements') {
+        if (disclosureCandidates().length) {
+          assert.deepEqual(body.agreementIds, ids);
+          assert.deepEqual(body.disclosureIds, [ids[0]], 'Source type must distinguish identical UUIDs');
+        }
+        result = { package: {
+        packageId: draft.id, compatible: true, agreements: [...candidates(), ...disclosureCandidates()], combinedSigningAvailable: true, sent: false } };
+      }
       else if (action === 'preview_agent_document_package_signing') result = { preview: {
-        packageId: draft.id, packageFingerprint: reviewToken, documents: candidates().map(p => ({ ...p, fieldCount: 10, ...(['TXR-1101', 'TXR-1102'].includes(p.formCode) ? { listingPacket: { included: ['QA listing agreement', 'QA included lead disclosure'], pending: ['QA disclosure to prepare separately'], otherDocuments: 'QA survey', remainingActions: ['Deliver QA reports separately'] } } : {}) })),
+        packageId: draft.id, packageFingerprint: reviewToken, documents: [...candidates(), ...disclosureCandidates()].map(p => ({ ...p, fieldCount: 10, ...(['TXR-1101', 'TXR-1102'].includes(p.formCode) ? { listingPacket: { included: ['QA listing agreement', 'QA included lead disclosure', ...(draft.documents.includes('TREC-55-1') ? ['Seller disclosure (separate file in this package)'] : [])], pending: draft.documents.includes('TREC-55-1') ? [] : ['QA disclosure to prepare separately'], otherDocuments: 'QA survey', remainingActions: ['Deliver QA reports separately'] } } : {}) })),
         informationDocuments: ['IABS'], combinedSigningAvailable: true, sent: false, providerRequestCreated: false,
         recipients: [...draft.clientInfo.parties, { name: 'QA Associate', email: 'qa-agent@example.test' }] } };
       else if (action === 'send_agent_document_package') {
+        if (disclosureCandidates().length) {
+          assert.deepEqual(body.agreementIds, ids);
+          assert.deepEqual(body.disclosureIds, [ids[0]]);
+        }
         if (draft.transaction !== 'buyer') return route.fulfill({ status: 409, json: {
           error: 'Please open the form’s existing signing request or prepare a new copy. This form is already reserved or unavailable.' } });
         sendAttempts++;
@@ -130,20 +148,11 @@ async function runViewport(viewport) {
     assert.ok(metrics.width <= metrics.viewport);
     assert.notEqual(metrics.color, metrics.background);
     await snapshot(`${transaction}-library`);
-    const separateCodes = transaction === 'seller' ? ['TREC-55-1'] : [];
-    for (const code of separateCodes) {
-      await page.locator('input[value="TXR-1506"]').check();
-      assert.equal(await page.locator(`input[value="${code}"]`).isDisabled(), true);
-      const count = await page.evaluate(() => window.__qaSeparateWorkflows.length);
-      await page.locator(`[data-package-separate-code="${code}"]`).scrollIntoViewIfNeeded();
-      await snapshot(`separate-${code}`);
-      await page.locator(`[data-package-separate-code="${code}"]`).click();
-      await page.waitForFunction(count => window.__qaSeparateWorkflows.length === count + 1, count);
-      assert.equal(await page.locator('#hofCustomDocumentPackage').count(), 0);
-      await page.locator('#packageEntry').click();
-      await page.locator(`[data-package-transaction="${transaction}"]`).click();
-      await page.locator('#hofCustomPackageSearch').waitFor({ state: 'visible' });
-      assert.equal(await page.locator('input[value="TXR-1506"]').isChecked(), true, 'Separate workflow must retain unsaved package choices.');
+    if (transaction === 'seller') {
+      assert.equal(await page.locator('input[value="TREC-55-1"]').isDisabled(), false);
+      assert.equal(await page.locator('input[value="TREC-61-0"]').isDisabled(), true);
+      await page.locator('input[value="TREC-55-1"]').check();
+      assert.equal(await page.locator('input[value="TREC-61-0"]').isDisabled(), false);
     }
     await page.locator('#hofCustomPackageCancel').click();
   }
@@ -238,9 +247,43 @@ async function runViewport(viewport) {
     await page.evaluate(() => window.hofClearCustomDocumentPackage());
   }
   assert.deepEqual(errors, []);
+  draft = null;
+  await page.locator('#packageEntry').click();
+  await page.locator('[data-package-transaction="seller"]').click();
+  await page.getByRole('button', { name: 'Start seller packet', exact: true }).click();
+  await page.locator('input[value="TREC-55-1"]').check();
+  await page.locator('input[value="TREC-61-0"]').check();
+  await page.locator('#hofCustomPackageContinue').click();
+  await page.locator('[name="clientName"]').fill('QA Disclosure Seller');
+  await page.locator('[name="clientEmail"]').fill('qa-disclosure@example.test');
+  await page.locator('#hofCustomPackageContinue').click();
+  await page.locator('[data-candidate-index="3"]').waitFor();
+  assert.equal(await page.locator('[data-candidate-index="4"]').isDisabled(), true);
+  assert.ok((await page.locator('[data-candidate-index="4"]').locator('..').textContent()).includes('Client names differ'));
+  await page.locator('[data-candidate-index="0"]').check();
+  await page.locator('[data-candidate-index="1"]').check();
+  assert.equal(await page.locator('#hofCustomPackageCheck').isDisabled(), true, 'Selected disclosure must be present');
+  await page.locator('[data-candidate-index="3"]').check();
+  await snapshot('disclosure-prepared-forms');
+  await page.locator('#hofCustomPackageCheck').click();
+  await page.locator('#hofCustomPackagePreview').click();
+  await page.locator('#hofCustomPackageSend').waitFor({ state: 'visible' });
+  assert.ok((await page.locator('#hofCustomPackagePreviewDetails').textContent()).includes('Water Wells'));
+  assert.ok(!(await page.locator('#hofCustomPackagePreviewDetails').textContent()).includes('QA disclosure to prepare separately'));
+  assert.ok((await page.locator('#hofCustomPackagePreviewDetails').textContent()).includes('QA Disclosure Seller'));
+  await page.locator('#hofCustomPackagePreviewDetails').scrollIntoViewIfNeeded();
+  await snapshot('disclosure-package-review');
+  await page.locator('#hofCustomPackageSend').scrollIntoViewIfNeeded();
+  await snapshot('disclosure-package-send');
+  await page.locator('#hofCustomPackageSend').click();
+  await page.waitForFunction(() => document.querySelector('#hofCustomPackageSend').hidden);
+  assert.equal(await page.locator('[data-candidate-index="3"]').isChecked(), true, 'Conflict preserves disclosure selection');
+  assert.ok((await page.locator('#hofCustomPackageCheckStatus').textContent()).includes('prepare a new copy'));
+  await page.evaluate(() => window.hofClearCustomDocumentPackage());
+  assert.deepEqual(errors, []);
   const separateWorkflows = await page.evaluate(() => window.__qaSeparateWorkflows);
-  assert.deepEqual(separateWorkflows, ['seller_disclosure']);
-  receipt.viewports.push({ separateWorkflows, width: viewport.width, height: viewport.height, transactionLibraries: 4, listingReviews: 2,
+  assert.deepEqual(separateWorkflows, []);
+  receipt.viewports.push({ separateWorkflows, width: viewport.width, height: viewport.height, transactionLibraries: 4, listingReviews: 2, reviewedDisclosurePackage: true,
     saveAttempts: saves.length, fictionalSends: sends, sendAttempts, staleReviewRecovered: true, reopened: true, signedDownload: true });
   await context.close();
 }

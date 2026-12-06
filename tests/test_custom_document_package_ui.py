@@ -146,9 +146,9 @@ class CustomDocumentPackageUiTests(unittest.TestCase):
         self.assertIn("@media(max-width:600px)", HTML)
         self.assertIn("max-height:min(60dvh,36rem)", HTML)
         self.assertIn("hof-custom-package-search", HTML)
-        self.assertIn("agent-custom-document-package.js?v=20261205-prepared-availability", HTML)
+        self.assertIn("agent-custom-document-package.js?v=20261206-disclosure-package", HTML)
         self.assertRegex(WORKER, r"homeofferflow-shell-v\d+")
-        self.assertIn("/assets/agent-custom-document-package.js?v=20261205-prepared-availability", WORKER)
+        self.assertIn("/assets/agent-custom-document-package.js?v=20261206-disclosure-package", WORKER)
 
     def test_saved_untracked_draft_can_edit_client_details(self):
         self.assertIn("packageId && packageStatus === 'draft' && !packageDeliveryTracked", SCRIPT)
