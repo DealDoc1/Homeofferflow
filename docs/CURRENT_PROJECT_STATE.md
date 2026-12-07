@@ -1,3 +1,16 @@
+# Separate-form package source coverage — December 7, 2026
+
+Added actual-source API preparation coverage for separately selected TXR-1507
+and TXR-1506 records in both file orders. Eight ordinary/two-client/broker/
+long-Unicode subcases preserve per-file signature maps and independent page
+numbering; saved IABS appears once without fields. All 29 focused tests pass,
+0 skips; deliberate wrong-file map corruption is detected in all eight cases.
+Ten execution/continuation guide pages visually reviewed. Application code is
+unchanged; no provider call, send, schema write or deployment. Exact-head CI
+must include the new test before release. Completed multi-file provider proof
+is still required; retained buyer QA is a separate single-file specimen.
+Evidence: docs/release-evidence/custom-package-multifile-sources-2026-12-07.md.
+
 # Updated package candidate passes CI — December 6, 2026
 
 Draft PR1497 now has head 67860bb15e6793aeb4f4acfe9c64271f871b8fb6,
