@@ -228,6 +228,13 @@ class TxrSigningRequestPathTests(unittest.TestCase):
         self.assertIn("txr1917Dialog", helper)
         self.assertIn("txr1919AgreementDialog", helper)
 
+    def test_pdf_preview_does_not_sandbox_the_browser_pdf_viewer(self):
+        html = (ROOT / "index.html").read_text(encoding="utf-8")
+        start = html.index("  let pdfPreviewOpener;")
+        preview_scope = html[start:html.index("  async function loadPrivateDrafts(", start)]
+        self.assertIn("frame.src = viewUrl;", preview_scope)
+        self.assertNotIn("frame.setAttribute('sandbox'", preview_scope)
+
     def test_standalone_scope_reports_the_signing_gate_state(self):
         source = (ROOT / "api" / "admin-dashboard.py").read_text(encoding="utf-8")
         self.assertIn('"signingEnabled": TXR_SIGNING_ENABLED', source)
@@ -355,7 +362,7 @@ class TxrSigningRequestPathTests(unittest.TestCase):
         )
         self.assertEqual(
             MODULE.TXR_SIGNING_MAP_REVISIONS["TXR-1508"],
-            "txr-1508-2026-09-18-answer-continuation-candidate-v2",
+            "txr-1508-2026-11-30-provider-reviewed-clearance-v3",
         )
         source = (ROOT / "api" / "admin-dashboard.py").read_text(encoding="utf-8")
         self.assertIn('"signing_map_revision": current_map_revision', source)

@@ -47,7 +47,7 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
             if request.full_url.endswith('/rpc/hof_listing_workspace_creation_schema_ready'):
                 body = True
             if request.full_url.endswith('/rpc/hof_release_schema_readiness'):
-                body = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[], 'sale_listing_ready':True}
+                body = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[], 'sale_listing_ready':True,'lease_listing_ready':True}
             yield io.StringIO(json.dumps(body))
         with patch.object(MODULE, 'urlopen', side_effect=open_fixture):
             result = MODULE.fetch_readiness('https://fixture.supabase.co', 'sb_secret_fixture')
@@ -70,7 +70,7 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         import json
         from contextlib import contextmanager
 
-        core = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[]}
+        core = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[],'lease_listing_ready':True}
         @contextmanager
         def open_fixture(request, timeout):
             rpc = request.full_url.rsplit('/', 1)[-1]
@@ -96,6 +96,13 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
                 self.assertFalse(result['ready'])
                 self.assertEqual(result['missing'], ['sale-listing-txr1101:not-ready'])
             core['sale_listing_ready'] = True
+            self.assertTrue(MODULE.fetch_readiness('https://fixture.supabase.co', 'fixture')['ready'])
+            for marker in (None, False, 'true'):
+                core['lease_listing_ready'] = marker
+                result = MODULE.fetch_readiness('https://fixture.supabase.co', 'fixture')
+                self.assertFalse(result['ready'])
+                self.assertEqual(result['missing'], ['lease-listing-txr1102:not-ready'])
+            core['lease_listing_ready'] = True
             self.assertTrue(MODULE.fetch_readiness('https://fixture.supabase.co', 'fixture')['ready'])
 
     def test_disabled_purchase_binding_guard_cannot_pass_release_readiness(self):

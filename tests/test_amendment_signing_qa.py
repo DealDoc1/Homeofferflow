@@ -68,6 +68,9 @@ class AmendmentSigningQATests(unittest.TestCase):
         self.assertFalse(payload['reminders']); self.assertFalse(payload['with_signature_page'])
         self.assertEqual({r['email'] for r in payload['recipients']}, {'andrewchri@gmail.com', 'brewbqinfo@gmail.com'})
         self.assertEqual(base64.b64decode(payload['files'][0]['file_base64']), self.packet)
+        self.assertNotEqual(qa.QA_REVISION, qa.PREVIOUS_QA_REVISION)
+        self.assertNotEqual(qa.DOCUMENT_PREFIX, qa.PREVIOUS_DOCUMENT_PREFIX)
+        self.assertEqual(payload['metadata']['replaces_document_id'], qa.PREVIOUS_DOCUMENT_ID)
         changed = json.loads(json.dumps(self.fields)); changed[0][0]['x'] += 1
         with self.assertRaises(ValueError): qa.build_payload(self.packet, changed, qa.REVIEWED_SOURCE_COMMIT)
         with self.assertRaises(ValueError): qa.build_payload(self.packet, self.fields, '0' * 40)

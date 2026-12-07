@@ -8,7 +8,9 @@ import json
 from pathlib import Path
 
 from lib import amendment_signing_qa as qa
-from scripts.qa.purchase_signing_check import layout_fingerprint
+from scripts.qa.purchase_signing_check import (
+    CANONICAL_LAYOUT_FINGERPRINT_REVISION, canonical_layout_fingerprint,
+)
 
 
 def main():
@@ -22,7 +24,8 @@ def main():
     record = {'source_sha256': qa.SOURCE_SHA256,
               'packet_sha256': hashlib.sha256(packet).hexdigest(),
               'fields_sha256': hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest(),
-              'layout_sha256': layout_fingerprint(packet, fields, cases),
+              'layout_sha256': canonical_layout_fingerprint(packet, fields, cases),
+              'layout_fingerprint_revision': CANONICAL_LAYOUT_FINGERPRINT_REVISION,
               'cases': cases, 'fields': fields, 'nothing_sent': True}
     (args.output_dir / 'manifest.json').write_text(json.dumps(record, indent=2, ensure_ascii=False) + '\n')
     print(json.dumps({key: value for key, value in record.items() if key not in {'fields', 'cases'}}))

@@ -1,0 +1,179 @@
+{
+  "completed_sha256": "c7df865aa7e3619bbd288d81aa93331705cb2ebcc7d9a2a69baf9a73da3b19ef",
+  "provider_scale": 0.75,
+  "initials": [
+    {
+      "field": "two_customer_broker_txr1508_agent_initials_p1",
+      "page": 1,
+      "x0": 261.0,
+      "top": 501.0,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 518.17
+    },
+    {
+      "field": "two_customer_broker_txr1508_client1_initials_p1",
+      "page": 1,
+      "x0": 389.25,
+      "top": 543.75,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 560.29
+    },
+    {
+      "field": "two_customer_broker_txr1508_client2_initials_p1",
+      "page": 1,
+      "x0": 389.25,
+      "top": 587.25,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 604.0
+    },
+    {
+      "field": "two_customer_associate_mixed_txr1508_agent_initials_p1",
+      "page": 2,
+      "x0": 261.0,
+      "top": 501.0,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 518.17
+    },
+    {
+      "field": "two_customer_associate_mixed_txr1508_client1_initials_p1",
+      "page": 2,
+      "x0": 389.25,
+      "top": 543.75,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 560.29
+    },
+    {
+      "field": "two_customer_associate_mixed_txr1508_client2_initials_p1",
+      "page": 2,
+      "x0": 389.25,
+      "top": 587.25,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 604.0
+    },
+    {
+      "field": "unicode_continuation_txr1508_agent_initials_p1",
+      "page": 3,
+      "x0": 261.0,
+      "top": 501.0,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 518.17
+    },
+    {
+      "field": "unicode_continuation_txr1508_client1_initials_p1",
+      "page": 3,
+      "x0": 389.25,
+      "top": 543.75,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 560.29
+    },
+    {
+      "field": "unicode_continuation_txr1508_client2_initials_p1",
+      "page": 3,
+      "x0": 389.25,
+      "top": 587.25,
+      "width": 18.5625,
+      "height": 13.5,
+      "printed_rule_top": 604.0
+    },
+    {
+      "field": "unicode_continuation_txr1508_continuation_1_1_initials",
+      "page": 4,
+      "x0": 110.75,
+      "top": 705.25,
+      "width": 22.0,
+      "height": 16.0,
+      "printed_rule_top": 724.0
+    },
+    {
+      "field": "unicode_continuation_txr1508_continuation_1_2_initials",
+      "page": 4,
+      "x0": 286.75,
+      "top": 705.25,
+      "width": 22.0,
+      "height": 16.0,
+      "printed_rule_top": 724.0
+    },
+    {
+      "field": "unicode_continuation_txr1508_continuation_1_broker_initials",
+      "page": 4,
+      "x0": 462.75,
+      "top": 705.25,
+      "width": 22.0,
+      "height": 16.0,
+      "printed_rule_top": 724.0
+    }
+  ],
+  "dates": [
+    {
+      "field": "two_customer_broker_txr1508_agent_date_p1",
+      "page": 1,
+      "text": "11/30/2026",
+      "top": 503.2621334238281,
+      "bottom": 513.7017444238281
+    },
+    {
+      "field": "two_customer_broker_txr1508_client1_date_p1",
+      "page": 1,
+      "text": "11/30/2026",
+      "top": 546.0121334238281,
+      "bottom": 556.4517444238281
+    },
+    {
+      "field": "two_customer_broker_txr1508_client2_date_p1",
+      "page": 1,
+      "text": "11/30/2026",
+      "top": 589.5121334238281,
+      "bottom": 599.9517444238281
+    },
+    {
+      "field": "two_customer_associate_mixed_txr1508_agent_date_p1",
+      "page": 2,
+      "text": "11/30/2026",
+      "top": 503.2621334238281,
+      "bottom": 513.7017444238281
+    },
+    {
+      "field": "two_customer_associate_mixed_txr1508_client1_date_p1",
+      "page": 2,
+      "text": "11/30/2026",
+      "top": 546.0121334238281,
+      "bottom": 556.4517444238281
+    },
+    {
+      "field": "two_customer_associate_mixed_txr1508_client2_date_p1",
+      "page": 2,
+      "text": "11/30/2026",
+      "top": 589.5121334238281,
+      "bottom": 599.9517444238281
+    },
+    {
+      "field": "unicode_continuation_txr1508_agent_date_p1",
+      "page": 3,
+      "text": "11/30/2026",
+      "top": 503.2621334238281,
+      "bottom": 513.7017444238281
+    },
+    {
+      "field": "unicode_continuation_txr1508_client1_date_p1",
+      "page": 3,
+      "text": "11/30/2026",
+      "top": 546.0121334238281,
+      "bottom": 556.4517444238281
+    },
+    {
+      "field": "unicode_continuation_txr1508_client2_date_p1",
+      "page": 3,
+      "text": "11/30/2026",
+      "top": 589.5121334238281,
+      "bottom": 599.9517444238281
+    }
+  ]
+}

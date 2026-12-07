@@ -345,33 +345,25 @@ class AgentLandingFunnelTests(unittest.TestCase):
         self.assertIn("hof-purchase-addendum-interview-openers-v1", INDEX)
         self.assertIn("openExistingPrivateDraft", INDEX)
 
-    def test_lease_listing_does_not_offer_purchase_contract_lease_addenda(self):
-        start = INDEX.index("lease_listing: {")
+    def test_lease_listing_offers_its_own_agreement_and_workspace_without_purchase_addenda(self):
+        start = INDEX.index("lease_listing: {", INDEX.index('    const packages = {'))
         end = INDEX.index("lease_representation: {", start)
         lease_listing = INDEX[start:end]
-        self.assertIn("Next, add the landlord and property details for this lease listing.", lease_listing)
-        self.assertIn("action: () => openListingWorkspaceDirectly('lease_listing')", lease_listing)
-        launcher = INDEX[INDEX.index("const openListingWorkspaceDirectly = (workflow) =>"):start]
-        self.assertIn("showAccountTab('seller');", launcher)
-        self.assertIn("document.getElementById('listingWorkspaceAddress')", launcher)
-        self.assertIn("agent_form_package_started", launcher)
-        self.assertIn("Lease listing workspace", launcher)
-        self.assertNotIn("hofOpenAgentPackageInterview('lease_listing')", lease_listing)
-        self.assertNotIn("openRelationshipPackage('lease_addendum')", lease_listing)
-        self.assertNotIn("openRelationshipPackage('purchase_addendum')", lease_listing)
-        self.assertNotIn("hofOpenTxr1953Draft", lease_listing)
-        self.assertNotIn("hofOpenTxr1954Draft", lease_listing)
+        self.assertIn('Prepare a lease listing agreement', lease_listing)
+        self.assertIn("openRelationshipDraft('hofOpenTxr1102Draft'", lease_listing)
+        self.assertIn("formCode: 'TXR-1102'", lease_listing)
+        self.assertIn("action: () => openListingWorkspace(true)", lease_listing)
+        for unrelated in ('purchase_addendum', 'lease_addendum', 'hofOpenTxr1953Draft', 'hofOpenTxr1954Draft'):
+            self.assertNotIn(unrelated, lease_listing)
 
-    def test_sale_and_lease_listings_continue_directly_to_the_property_workspace(self):
-        launcher_start = INDEX.index("window.startAgentWorkflow = function startAgentWorkflow(kind)")
-        launcher_end = INDEX.index("const HOF_OFFER_WORKSPACE_PAGE_SIZE", launcher_start)
-        launcher = INDEX[launcher_start:launcher_end]
-        self.assertIn("const openListingWorkspaceDirectly = (workflow) =>", launcher)
+    def test_sale_workspace_and_lease_package_routes_are_explicit(self):
+        start = INDEX.index("window.startAgentWorkflow = function startAgentWorkflow(kind)")
+        end = INDEX.index("const HOF_OFFER_WORKSPACE_PAGE_SIZE", start)
+        launcher = INDEX[start:end]
         self.assertIn("action: () => openListingWorkspaceDirectly('sale_listing')", launcher)
-        self.assertIn("action: () => openListingWorkspaceDirectly('lease_listing')", launcher)
+        self.assertIn("window.hofOpenAgentPackageInterview('lease_listing') || openListingWorkspaceDirectly('lease_listing')", launcher)
         self.assertNotIn("hofOpenAgentPackageInterview('sale_listing')", launcher)
         self.assertIn("agent_form_package_direct_started", launcher)
-        self.assertIn("Agent opened the listing workspace directly after choosing the transaction.", launcher)
 
     def test_tenant_representation_goes_directly_to_the_agreement_choice(self):
         interview_start = INDEX.index("window.hofOpenAgentPackageInterview = function")
