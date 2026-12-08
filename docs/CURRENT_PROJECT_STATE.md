@@ -1,3 +1,48 @@
+# Deployments 2 and 3: combined release priority — December 8, 2026
+
+Owner explicitly prioritizes releasing buyer/custom packages and uploaded AI
+contract review ahead of additional native feature work; no upgrade/new charge.
+Local branch codex/release-packages-review-dec8 combines preserved package253562a
+and AI43cc9c69 in this checkout. Only documentation and shell-version merge
+conflicts; both histories preserved, shellv254. Both original branches retained.
+Full combined regression3536 run/48 skipped succeeds;46 focused checks and9 PDF
+viewer Node checks pass. Offline phone/desktop package and AI journeys pass with
+zero external/provider calls; five key screenshots visually inspected.
+Production is still READY dpl_DsUi5rAne79PuYimLtPkCU4WW1f5/a8e28221, verified
+December8. Exact Git trees verified: productiona8/c0fa=84b6da98; PR1497fd85/local
+253562a=9c366b9f. Existing package CI47895313914 is green, not this combined head.
+Live catalog read confirms package/reservation tables absent; exact four migration
+files/hashes prepared, not applied. Completed multi-file provider evidence remains
+required. AI activation stays off pending actual key/project/paid-data handling/
+funding and permitted provider verification; do not purchase prepaid credit or use
+unpaid confidential processing to bypass the no-new-charge boundary.
+GitHub CLI reports invalid login; Vercel CLI has no stored credentials. Connectors
+can read/update repository, but the billing connector returns Plan not found.
+Fresh deployment history shows0 in24h; current monetary headroom unverified.
+Owner was asked to return the already-pending browser control so retained SignWell,
+Google account and release/capacity workflow can be checked. No new login assumed
+for those browser sessions. No production SQL, invitation, signature, Gemini call,
+activation, public deployment or charge. Git deployments remain false in config.
+Evidence: docs/release-evidence/packages-ai-combined-candidate-2026-12-08.md.
+
+# AI upload-review integration — December 7, 2026
+
+The recovered contract-review-integration-2026-12-07 checkout integrates the
+disabled AI candidate with current production-equivalent c0fa70d0/a8e28221.
+Current admin, Stripe, subscription, retained buyer-recovery and TXR-1508 runtime
+files remain byte-identical to production. Only merge conflict: shell marker,
+v249 after production v248 (reconcile if the separate v253 package ships first).
+Full candidate passes 3,369 tests (45 skips); 59 focused checks pass (9 skips),
+and 11 preview/offline-shell Node checks pass. Offline phone/desktop consent,
+cited-page, focus-return and account-cleanup journeys pass; findings screenshots
+were reviewed, external/provider requests=0. Production viewer regression is
+retained against the shared citation-aware helper. No AI activation, provider
+call, billing/key change, push, hosted write or deployment. Current private
+project/key/budget/data handling and a permitted fictional provider run remain
+unverified; November 27's prepay readback is historical. Exact final CI/release/
+cost/canonical gates remain. Four-launch accounting stays 1/4.
+Evidence: docs/release-evidence/uploaded-contract-production-integration-2026-12-07.md.
+
 # Separate-form package source coverage — December 7, 2026
 
 Added actual-source API preparation coverage for separately selected TXR-1507

@@ -36,7 +36,7 @@ class AiReviewServerEndpointTests(unittest.TestCase):
 
     def run_live_review(self, provider):
         body = b'{"offer":{"offerPrice":350000}}'
-        request = SimpleNamespace(rfile=BytesIO(body), headers={
+        request = SimpleNamespace(path="/api/ai-offer-review", rfile=BytesIO(body), headers={
             "Content-Length": str(len(body)), "Authorization": "Bearer fixture",
         })
         with patch.object(MODULE, "_verified_user", return_value={"id": "agent"}), \
