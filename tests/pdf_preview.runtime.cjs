@@ -40,7 +40,9 @@ test('PDF-capable browsers show the frame and a same-document download', () => {
   const context = previewContext(true);
   context.root.hofShowPdfPreview({}, 'TXR-1508');
   const modal = context.document.getElementById('hofPdfPreviewModal');
-  assert.equal(modal.querySelector('iframe').src, 'blob:qa-1');
+  const frame = modal.querySelector('iframe');
+  assert.equal(frame.src, 'blob:qa-1');
+  assert.equal(frame.sandbox, undefined);
   const [open, download] = modal.querySelector('h4').parent.children[1].children;
   assert.equal(open.textContent, 'Open to print');
   assert.equal(open.href, 'blob:qa-1');
@@ -58,6 +60,30 @@ test('Browsers without an inline PDF viewer get a useful download fallback', () 
   assert.equal(modal.querySelector('iframe'), undefined);
   assert.match(modal.querySelector('p').textContent, /Download a copy/);
   assert.equal(modal.querySelector('a').href, 'blob:qa-1');
+});
+
+test('a cited page opens inline while the original download stays unfragmented', () => {
+  const context = previewContext(true);
+  const modal = context.root.hofShowPdfPreview({}, 'Uploaded contract', null, { page: 5 });
+  assert.equal(modal, context.document.getElementById('hofPdfPreviewModal'));
+  const [open, download] = modal.querySelector('h4').parent.children[1].children;
+  const frame = modal.querySelector('iframe');
+  assert.equal(frame.src, 'blob:qa-1#page=5');
+  assert.equal(frame.sandbox, undefined);
+  assert.equal(open.href, 'blob:qa-1#page=5');
+  assert.equal(download.href, 'blob:qa-1');
+  context.root.hofClosePdfPreview(false);
+  assert.deepEqual(context.revoked, ['blob:qa-1']);
+});
+
+test('a cited page stays visible in the fallback without an inline PDF viewer', () => {
+  const context = previewContext(false);
+  const modal = context.root.hofShowPdfPreview({}, 'Uploaded contract', null, { page: 5 });
+  assert.equal(modal.querySelector('iframe'), undefined);
+  assert.match(modal.querySelector('p').textContent, /go to page 5/);
+  assert.equal(modal.querySelector('a').href, 'blob:qa-1#page=5');
+  const invalid = context.root.hofShowPdfPreview({}, 'Uploaded contract', null, { page: '5' });
+  assert.equal(invalid.querySelector('a').href, 'blob:qa-2');
 });
 
 test('Replacing and closing a preview releases its private object URLs', () => {
