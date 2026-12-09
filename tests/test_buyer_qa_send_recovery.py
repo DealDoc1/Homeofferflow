@@ -210,3 +210,89 @@ class ActualRetainedBuyerRecoveryTests(unittest.IsolatedAsyncioTestCase):
 
 
 if __name__ == '__main__': unittest.main()
+
+
+class ProviderStatusCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.payload = {'metadata': {'qa_revision': recovery.REVISION}, 'fields': [], 'recipients': [],
+                        'conditional_rules': [], 'name': recovery.NAME, 'test_mode': True,
+                        'apply_signing_order': False}
+        self.document = {**deepcopy(self.payload), 'id': recovery.DOCUMENT_ID, 'status': 'Draft'}
+        # Hold geometry/completion evidence constant to isolate lifecycle spelling;
+        # the existing actual-source matrix separately exercises those field maps.
+        for name in ['document_matches_signing_request', 'required_flags_match', 'controls_match']:
+            p = patch.object(recovery, name, return_value=True)
+            p.start(); self.addCleanup(p.stop)
+
+    def test_draft_case_and_surrounding_whitespace_are_equivalent(self):
+        for status in ['draft', 'Draft', 'DRAFT', '  Draft\n']:
+            with self.subTest(status=status):
+                document = {**self.document, 'status': status}
+                self.assertTrue(recovery.verified_draft(document, self.payload))
+                self.assertEqual(recovery.provider_state(document)['status'], 'draft')
+
+    def test_other_states_and_non_strings_cannot_become_draft(self):
+        for status in ['Created', 'Sent', 'Shared', 'Viewed', 'Pending', 'In_progress',
+                       'Completed', 'Expired', 'Cancelled', 'Declined', 'Error',
+                       'draft-private', 'https://example.test/PRIVATE', None, True, [], {}]:
+            with self.subTest(status=status):
+                self.assertFalse(recovery.verified_draft({**self.document, 'status': status}, self.payload))
+        self.assertEqual(recovery.provider_state({'status': 'PRIVATE_VALUE', 'draft': 1}),
+                         {'status': 'unknown', 'draft': None})
+
+    def test_casing_does_not_bypass_any_other_readiness_check(self):
+        for change in [{'id':'other'}, {'test_mode':1}, {'name':'other'},
+                       {'apply_signing_order':True}, {'metadata':{}}]:
+            with self.subTest(change=change):
+                self.assertFalse(recovery.verified_draft({**self.document, **change}, self.payload))
+        for name in ['document_matches_signing_request', 'required_flags_match', 'controls_match']:
+            with self.subTest(name=name), patch.object(recovery, name, return_value=False):
+                self.assertFalse(recovery.verified_draft(self.document, self.payload))
+
+    async def call_recovery(self, documents, *, send=False, sent_status='Sent', sent_override=None):
+        client = AsyncMock(); client.get.side_effect = [response(200, d) for d in documents]
+        client.post.return_value = response(201, {'id': recovery.DOCUMENT_ID, 'test_mode': True, 'status': sent_status, **(sent_override or {})})
+        checkpoint = AsyncMock()
+        with patch.object(recovery, 'recovery_payload', return_value=self.payload), \
+             patch.object(recovery, 'send_options', return_value={'draft':False,'test_mode':True}):
+            result = await recovery.recover(retained_run(), build=AsyncMock(return_value=(b'fixture',[],None)),
+                client=client, api_key='PRIVATE', checkpoint=checkpoint, send=send)
+        return result, client, checkpoint
+
+    async def test_title_case_draft_read_is_ready_without_claim_or_send(self):
+        result, client, checkpoint = await self.call_recovery([self.document])
+        self.assertEqual(result['phase'], 'ready')
+        client.post.assert_not_awaited(); checkpoint.assert_not_awaited()
+
+    async def test_created_remains_unconfirmed_and_read_only(self):
+        result, client, checkpoint = await self.call_recovery([{**self.document, 'status':'Created'}])
+        self.assertEqual(result['phase'], 'unconfirmed')
+        self.assertEqual(result['providerState']['status'], 'created')
+        client.post.assert_not_awaited(); checkpoint.assert_not_awaited()
+
+    async def test_state_change_after_claim_prevents_send(self):
+        result, client, checkpoint = await self.call_recovery([self.document,{**self.document,'status':'Sent'}],send=True)
+        self.assertEqual(result['phase'],'unconfirmed')
+        client.post.assert_not_awaited()
+        self.assertEqual(checkpoint.await_count,2)
+        self.assertEqual(json.loads(checkpoint.call_args.args[1])['send_recovery']['phase'],'draft_changed')
+
+    async def test_title_case_send_is_recognized_without_loosening_response_identity(self):
+        for status in ['Sent','Viewed','Pending','In_Progress','Completed']:
+            with self.subTest(status=status):
+                result, client, checkpoint = await self.call_recovery([self.document,self.document],send=True,sent_status=status)
+                self.assertEqual(result['phase'],'sent'); client.post.assert_awaited_once()
+                self.assertEqual(checkpoint.await_count,2)
+        for status in ['Created','Draft','PRIVATE_VALUE']:
+            with self.subTest(status=status):
+                result, client, checkpoint = await self.call_recovery([self.document,self.document],send=True,sent_status=status)
+                self.assertEqual(result['phase'],'unconfirmed'); client.post.assert_awaited_once()
+
+
+    async def test_title_case_send_still_rejects_foreign_identity_or_non_test_response(self):
+        for override in [{'id':'other-document'}, {'test_mode':False}, {'test_mode':1}]:
+            with self.subTest(override=override):
+                result, client, checkpoint = await self.call_recovery([self.document,self.document],
+                    send=True,sent_override=override)
+                self.assertEqual(result['phase'],'unconfirmed')
+                client.post.assert_awaited_once()
