@@ -57,6 +57,16 @@ def recovery_payload(packet, fields):
     return payload
 
 
+def provider_state(document):
+    """Allowlisted read-only state diagnosis; never a send-admission substitute."""
+    document = document if isinstance(document, dict) else {}
+    status = document.get('status')
+    known = {'created', 'draft', 'sent', 'shared', 'viewed', 'pending', 'in_progress',
+             'partially_signed', 'completed', 'canceled', 'cancelled', 'declined', 'expired', 'error'}
+    return {'status': status if isinstance(status, str) and status in known else 'unknown',
+            'draft': document.get('draft') if type(document.get('draft')) is bool else None}
+
+
 def draft_checks(document, payload):
     """Fixed boolean diagnostics; no provider values, links or identities escape."""
     document = document if isinstance(document, dict) else {}
@@ -110,6 +120,7 @@ async def recover(run, *, build, client, api_key, checkpoint, send=False):
                 'required_fields': 'required fields', 'completion_controls': 'completion controls'}
             failed = ', '.join(labels[key] for key, passed in checks.items() if not passed)
             return {'phase': 'unconfirmed', 'document_id': DOCUMENT_ID, 'verification': checks,
+                'providerState': provider_state(document),
                 'message': 'The retained buyer test failed verification: ' + failed
                     + '. Send remains disabled. Nothing was sent.'}
         raise ValueError('The retained test is not an exact verified draft. Nothing was sent.')
