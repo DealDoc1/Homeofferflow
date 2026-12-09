@@ -103,9 +103,17 @@ async def recover(run, *, build, client, api_key, checkpoint, send=False):
     are retained unchanged; new evidence lives only under send_recovery.
     """
     receipt = retained_receipt(run)
-    if 'send_recovery' in receipt:
-        return {'phase': 'reserved', 'document_id': DOCUMENT_ID,
-                'message': 'A recovery attempt is recorded. Check the existing draft; it will not be sent again.'}
+    reserved = 'send_recovery' in receipt
+    reserved_result = {'phase': 'reserved', 'document_id': DOCUMENT_ID,
+                      'message': 'A recovery attempt is recorded. It will not be sent again.'}
+    if reserved:
+        attempt = receipt['send_recovery']
+        # A repeated send remains an unconditional no-op. Only the explicit
+        # read-only check may inspect the already-reserved document.
+        if (send or not isinstance(attempt, dict)
+                or attempt.get('revision') != RECOVERY_REVISION
+                or attempt.get('support_message_id') != SUPPORT_MESSAGE_ID):
+            return reserved_result
     packet, fields, _ = await build()
     payload = recovery_payload(packet, fields)
     async def read():
@@ -115,6 +123,25 @@ async def recover(run, *, build, client, api_key, checkpoint, send=False):
             return reply.json() if reply.status_code == 200 else None
         except Exception:
             raise ValueError('The existing buyer draft could not be verified. Nothing new was created.') from None
+    if reserved:
+        try:
+            document = await read()
+        except ValueError:
+            return reserved_result
+        checks = draft_checks(document, payload)
+        del checks['draft_status']
+        checks['delivery_status'] = canonical_provider_status(document) in {
+            'sent', 'viewed', 'pending', 'in_progress', 'completed'}
+        # Never infer delivery from HTTP 201, a stored claim, or a bare status.
+        # All existing identity/source/recipient/field/control pins still apply.
+        if all(checks.values()):
+            return {'phase': 'sent', 'document_id': DOCUMENT_ID, 'test_mode': True,
+                    'verification': checks, 'providerState': provider_state(document),
+                    'message': 'SignWell confirms the existing nonbinding buyer test was sent. '
+                               'The original receipt is preserved; nothing was sent again.'}
+        return {**reserved_result, 'verification': checks, 'providerState': provider_state(document),
+                'message': 'The recorded attempt remains reserved. Delivery could not be verified '
+                           'from the existing document. Nothing was sent again.'}
     document = await read()
     checks = draft_checks(document, payload)
     if not all(checks.values()):
