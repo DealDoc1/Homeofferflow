@@ -3,7 +3,6 @@
 No caller-selected PDFs, prompts, model, token limit or recipient. Configuration
 inspection returns only a one-way key fingerprint, never the credential.
 """
-import base64
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -31,12 +30,7 @@ def key_configuration(key):
 def count_request(packet):
     """Count the same content/schema as the release helper before paid generation."""
     return {'generateContentRequest': {
-        'model': 'models/' + review.REVIEW_MODEL,
-        'systemInstruction': {'parts': [{'text': review.REVIEW_INSTRUCTIONS}]},
-        'contents': [{'parts': [{'inlineData': {'mimeType': 'application/pdf', 'data': base64.b64encode(packet).decode('ascii')}}, {'text': 'Review this PDF using the checklist.'}]}],
-        'generationConfig': {'temperature': 0.1, 'maxOutputTokens': MAX_OUTPUT_TOKENS,
-                             'thinkingConfig': {'thinkingLevel': 'MINIMAL'},
-                             'responseMimeType': 'application/json', 'responseSchema': review.RESPONSE_SCHEMA}}}
+        'model': 'models/' + review.REVIEW_MODEL, **review.review_request(packet)}}
 
 
 def inspect_receipt(row, owner_id):
