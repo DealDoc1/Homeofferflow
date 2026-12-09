@@ -123,7 +123,8 @@ class ContractAndRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(expected['generationConfig']['maxOutputTokens'], 1600)
 
     def test_configuration_and_provider_states_never_return_credentials_or_raw_provider_values(self):
-        for key in ['', ' bad key ', None]: self.assertIsNone(qa.key_configuration(key)['keyFingerprint'])
+        for key in ['', ' bad key ', None, 'private key with spaces', 'https://example.test/key']: self.assertIsNone(qa.key_configuration(key)['keyFingerprint'])
+        self.assertTrue(qa.key_configuration('QA.' + 'x' * 40)['configured'])
         value = qa.key_configuration(KEY); self.assertEqual(len(value['keyFingerprint']), 64); self.assertNotIn(KEY, json.dumps(value))
         for status in ['created', 'draft', 'completed']:
             self.assertEqual(recovery.provider_state({'status': status, 'draft': True, 'secret': KEY}), {'status': status, 'draft': True})

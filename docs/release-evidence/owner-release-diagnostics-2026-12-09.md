@@ -77,3 +77,13 @@ release, canonical verification, funded-key match and the one live test remain.
 
 Sources: https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite
 and https://ai.google.dev/api/tokens .
+
+
+## Opaque credential format compatibility
+
+Configuration fingerprinting accepts opaque keys containing a dot as well as
+letters/digits/underscore/hyphen, while rejecting spaces and URLs. Focused tests
+cover this format without a real credential. The previous full-suite result
+precedes this narrow format correction; hosted CI must cover the updated exact
+tree. Funded-key matching and the approved paid test remain outstanding; no
+generation has occurred.

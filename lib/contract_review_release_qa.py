@@ -21,7 +21,7 @@ MAX_ESTIMATED_COST_USD = MAX_INPUT_TOKENS * 0.25 / 1000000 + MAX_OUTPUT_TOKENS *
 
 
 def key_configuration(key):
-    valid = isinstance(key, str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{20,200}', key))
+    valid = isinstance(key, str) and bool(re.fullmatch(r'[A-Za-z0-9_.-]{20,200}', key))
     return {'configured': valid, 'keyFingerprint': hashlib.sha256(key.encode()).hexdigest() if valid else None,
             'model': review.REVIEW_MODEL, 'revision': REVISION, 'runId': RUN_ID,
             'maxInputTokens': MAX_INPUT_TOKENS, 'maxOutputTokens': MAX_OUTPUT_TOKENS,
