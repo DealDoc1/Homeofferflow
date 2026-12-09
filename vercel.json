@@ -35,7 +35,8 @@
       "excludeFiles": "{tests/**,docs/**,assets/**,supabase/**,scripts/**,__pycache__/**,**/__pycache__/**,**/*.pyc,lib/fonts/**}"
     },
     "api/admin-dashboard.py": {
-      "includeFiles": "{lead_based_paint_56-0.pdf,lib/fonts/**}",
+      "maxDuration": 120,
+      "includeFiles": "{20-19_0.pdf,lead_based_paint_56-0.pdf,lib/fonts/**}",
       "excludeFiles": "{tests/**,docs/**,assets/**,supabase/**,scripts/**,__pycache__/**,**/__pycache__/**,**/*.pyc}"
     },
     "api/ai-offer-review.py": {
