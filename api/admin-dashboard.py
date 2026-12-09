@@ -1337,6 +1337,93 @@ async def _check_resend_connection():
     return {"connected": False, "message": message}
 
 
+def _render_contract_review_qa_packet():
+    from lib.production_adapter import fill_and_merge_20_19
+    return fill_and_merge_20_19({
+        "buyer1": "QA ONLY Fictional Buyer", "buyerEmail": "buyer@example.test",
+        "seller": "QA ONLY Fictional Seller", "address": "123 Example QA Lane",
+        "city": "Example City", "county": "Example County", "zip": "75001",
+        "lotNumber": "1", "blockNumber": "A", "price": "500000", "financing": "cash",
+        "loanAmount": "0", "earnest": "5000", "optionFee": "250", "optionDays": "7",
+        "escrowAgent": "Fictional QA Escrow", "escrowAddress": "456 Example QA Lane",
+        "titleCompany": "Fictional QA Title", "titlePayer": "buyer", "titleAmendment": "buyer",
+        "survey": "buyerNew", "surveyDays": "7", "objectionDays": "5", "hoa": "no",
+        "sellerDisclosure": "received", "sellerWaterDisclosure": "received", "asIs": "yes",
+        "closingDate": "2031-06-30", "possession": "funding", "leases": "no",
+        "saleContingency": "no", "backupOffer": "no", "appraisalAddendum": "none",
+        "nonRealtyItems": "no", "leadBasedPaint": "no", "yearBuilt": "2005", "hasBuyerAgent": "no",
+        "specialProvisions": "FICTIONAL NONBINDING SOFTWARE TEST ONLY. No actual property or transaction. Do not sign or use for a real transaction.",
+    })
+
+
+async def _contract_review_release_qa(user, data, *, run=False):
+    from lib import contract_review_release_qa as qa
+    from lib import contract_ai_review as review
+    if (not user or user.get("email") != qa.OWNER_EMAIL
+            or not await _is_platform_admin(user)):
+        raise PermissionError("This test is available only to the approved owner account.")
+    key = os.environ.get("GEMINI_API_KEY", "")
+    async def read_run():
+        rows = await _get("hof_qa_runs?id=eq." + qa.RUN_ID
+                          + "&select=id,release_name,executed_by,notes&limit=1")
+        return rows[0] if len(rows or []) == 1 else None
+    if not run:
+        return {"configuration": qa.key_configuration(key),
+                "receipt": qa.inspect_receipt(await read_run(), user["id"])}
+    async def count_tokens(body):
+        try:
+            async with httpx.AsyncClient(timeout=12) as client:
+                response = await client.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/" + review.REVIEW_MODEL + ":countTokens",
+                    headers={"x-goog-api-key": key}, json=body, follow_redirects=False)
+            if response.status_code != 200:
+                raise ValueError()
+            return response.json().get("totalTokens")
+        except Exception:
+            raise ValueError("The fixed test input budget could not be verified. No generation was started.") from None
+    claimed_notes = None
+    async def claim(receipt):
+        nonlocal claimed_notes
+        claimed_notes = json.dumps(receipt)
+        scenarios = await _get("hof_qa_scenarios?scenario_key=eq.HOF-GEMINI-REVIEW-01&select=id&limit=1")
+        if not scenarios:
+            async with httpx.AsyncClient(timeout=12) as client:
+                response = await client.post(SUPABASE_URL + "/rest/v1/hof_qa_scenarios?on_conflict=scenario_key",
+                    headers={**_headers(), "Prefer": "resolution=ignore-duplicates,return=minimal"},
+                    json={"scenario_key": "HOF-GEMINI-REVIEW-01", "title": "Fictional paid contract review",
+                          "category": "ai_review", "description": "One approved fixed-input paid-model transport/schema test; manual citation review required.",
+                          "current_status": "partial", "priority": 900})
+            if response.status_code not in {200, 201, 204}:
+                return False
+            scenarios = await _get("hof_qa_scenarios?scenario_key=eq.HOF-GEMINI-REVIEW-01&select=id&limit=1")
+        if len(scenarios or []) != 1:
+            return False
+        try:
+            async with httpx.AsyncClient(timeout=12) as client:
+                response = await client.post(SUPABASE_URL + "/rest/v1/hof_qa_runs",
+                    headers={**_headers(), "Prefer": "return=representation"},
+                    json={"id": qa.RUN_ID, "scenario_id": scenarios[0]["id"], "release_name": qa.REVISION,
+                          "environment": "production", "status": "running", "git_commit": os.environ.get("VERCEL_GIT_COMMIT_SHA", ""),
+                          "packet_name": "QA ONLY - fictional resale model review", "executed_by": user["id"],
+                          "started_at": receipt["startedAt"], "notes": claimed_notes})
+            rows = response.json() if response.status_code == 201 else []
+            return (len(rows) == 1 and rows[0].get("id") == qa.RUN_ID
+                    and rows[0].get("executed_by") == user["id"] and rows[0].get("release_name") == qa.REVISION
+                    and rows[0].get("notes") == claimed_notes and rows[0].get("environment") == "production")
+        except Exception:
+            return False
+    async def generate(packet, pages):
+        return await asyncio.to_thread(review.review_pdf, packet, pages, api_key=key)
+    async def finish(receipt):
+        # A failed or uncertain attempt is retained, never released for retry.
+        await _patch("hof_qa_runs", "id=eq." + qa.RUN_ID
+                     + "&executed_by=eq." + str(user["id"]) + "&notes=eq." + urllib.parse.quote(claimed_notes, safe=""),
+                     {"notes": json.dumps(receipt), "status": "passed" if receipt["phase"] == "review_ready" else "blocked",
+                      "completed_at": datetime.now(timezone.utc).isoformat()}, expected_id=qa.RUN_ID)
+    return await qa.run_once(user, key, data, read_run=read_run, render=_render_contract_review_qa_packet,
+                             count_tokens=count_tokens, claim=claim, generate=generate, finish=finish)
+
+
 async def _check_delivery_connections():
     """Check independent delivery providers concurrently without sending."""
     signwell, resend = await asyncio.gather(
@@ -10461,6 +10548,14 @@ class handler(BaseHTTPRequestHandler):
                 return
             if not asyncio.run(_is_platform_admin(user)):
                 _json(self, 403, {"error": "Admin access is not enabled for this account."})
+                return
+            if data.get("action") in {"check_contract_review_release_test", "run_contract_review_release_test"}:
+                run_test = data["action"] == "run_contract_review_release_test"
+                allowed = {"action", "expectedKeyFingerprint", "confirmFictionalPaidTest"} if run_test else {"action"}
+                if set(data) != allowed:
+                    raise ValueError("The fixed test does not accept documents, prompts, models or billing changes.")
+                result = asyncio.run(_contract_review_release_qa(user, {k: v for k, v in data.items() if k != "action"}, run=run_test))
+                _json(self, 200, {"ok": True, "contractReviewTest": result})
                 return
             if data.get("action") == "check_signwell_connection":
                 result = asyncio.run(_check_signwell_connection())

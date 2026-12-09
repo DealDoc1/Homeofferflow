@@ -133,7 +133,8 @@ class Txr1101ApiTests(unittest.TestCase):
         root=Path(__file__).resolve().parents[1]
         config=json.loads((root/'vercel.json').read_text())
         included=config['functions']['api/admin-dashboard.py']['includeFiles']
-        self.assertEqual(included,'{lead_based_paint_56-0.pdf,lib/fonts/**}')
+        self.assertEqual(included,'{20-19_0.pdf,lead_based_paint_56-0.pdf,lib/fonts/**}')
+        self.assertTrue((root/'20-19_0.pdf').is_file())
         from hashlib import sha256
         from lib.listing_lead_disclosure import SOURCE_SHA256
         self.assertEqual(sha256((root/'lead_based_paint_56-0.pdf').read_bytes()).hexdigest(),SOURCE_SHA256)

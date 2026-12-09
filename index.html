@@ -5641,6 +5641,44 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
     }
   }
 
+  let contractReviewReleaseBusy = false;
+  async function runContractReviewReleaseTest(run = false) {
+    const status = document.getElementById('adminContractReviewReleaseStatus');
+    const start = document.getElementById('adminContractReviewReleaseRun');
+    const check = document.getElementById('adminContractReviewReleaseCheck');
+    const verified = document.getElementById('adminContractReviewPaidVerified');
+    const fingerprint = document.getElementById('adminContractReviewFingerprint');
+    if (!status || !hofAuth.session || contractReviewReleaseBusy) return;
+    const owner = hofAuth.session.user?.id;
+    if (run && (start.dataset.ready !== 'true' || !verified?.checked || !/^[0-9a-f]{64}$/.test(fingerprint?.value || ''))) return;
+    contractReviewReleaseBusy = true;
+    start.disabled = check.disabled = true;
+    status.textContent = run ? 'Running the one approved fictional review. Do not start another request.' : 'Checking the existing configuration and saved receipt…';
+    try {
+      const response = await fetch('/api/admin-dashboard', {method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${hofAuth.session.access_token}`},
+        body:JSON.stringify(run ? {action:'run_contract_review_release_test',expectedKeyFingerprint:fingerprint.value,confirmFictionalPaidTest:true} : {action:'check_contract_review_release_test'})});
+      const result = await response.json().catch(() => ({}));
+      if (!status.isConnected || hofAuth.session?.user?.id !== owner) return;
+      if (!response.ok) throw new Error('The fixed review test could not be confirmed. Check the saved receipt before any further action.');
+      const value = result.contractReviewTest || {};
+      if (!run) {
+        const config = value.configuration || {};
+        verified.checked = false;
+        fingerprint.value = typeof config.keyFingerprint === 'string' ? config.keyFingerprint : '';
+        status.textContent = `Model: ${config.model || 'unavailable'}\nKey SHA-256 fingerprint: ${fingerprint.value || 'unavailable'}\nMaximum estimated test cost: $${config.maximumEstimatedCostUsd ?? 'unknown'}\nAuthorized cap: $${config.authorizedCapUsd ?? 'unknown'}\nSaved receipt:\n${JSON.stringify(value.receipt || {},null,2)}`;
+        start.dataset.ready = config.configured === true && value.receipt?.phase === 'not_started' ? 'true' : 'false';
+      } else {
+        status.textContent = JSON.stringify(value,null,2);
+        start.dataset.ready = 'false';
+      }
+    } catch (_) {
+      if (status.isConnected && hofAuth.session?.user?.id === owner) {status.textContent='The fixed review test could not be confirmed. Check its saved receipt before continuing.';start.dataset.ready='false';}
+    } finally {
+      contractReviewReleaseBusy = false;
+      if (status.isConnected && hofAuth.session?.user?.id === owner) {check.disabled=false;start.disabled=start.dataset.ready!=='true'||!verified.checked;}
+    }
+  }
+
   async function runPurchaseSigningTest(send, button, scope = 'purchase') {
     const controls = {
       purchase: ['Purchase', 'send_purchase_signing_test', 'check_purchase_signing_test'],
@@ -5704,7 +5742,8 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
         throw new Error('The test could not be checked.');
       }
       const test = result.signingTest || {};
-      status.textContent = test.message || 'The test status is unavailable. Nothing else was sent.';
+      const providerState = test.providerState;
+      status.textContent = (test.message || 'The test status is unavailable. Nothing else was sent.') + (scope === 'buyer-recovery' && providerState ? ` API status: ${['created','draft','sent','shared','viewed','pending','in_progress','partially_signed','completed','canceled','cancelled','declined','expired','error','unknown'].includes(providerState.status) ? providerState.status : 'unknown'}; draft flag: ${typeof providerState.draft === 'boolean' ? String(providerState.draft) : 'not returned'}.` : '');
       if (sendButton) sendButton.disabled = test.phase !== (scope === 'buyer-recovery' ? 'ready' : 'not_started');
     } catch (error) {
       status.textContent = draftOnly
@@ -6206,6 +6245,14 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
           <div class="admin-muted" style="margin-bottom:.55rem;">Confirm that document signing and transactional email are ready. This read-only check does not create a document, consume a document allowance, or send an email.</div>
           <button type="button" class="admin-contact-action" onclick="checkAdminDeliveryConnections(this)">Check delivery connections</button>
           <div id="adminDeliveryConnectionStatus" class="admin-empty" role="status" aria-live="polite" style="margin-top:.55rem;">Run this check after a SignWell or Resend billing or credential change.</div>
+          <details style="margin-top:1rem"><summary>Owner-only paid contract review test</summary>
+            <p>Check the existing key fingerprint against the funded Home offer flow project first. This test uses only a fixed fictional twelve-page contract, one generation, no search tools, and at most $0.05 of existing credit. A saved or uncertain attempt is never repeated. Customer review remains disabled.</p>
+            <button id="adminContractReviewReleaseCheck" type="button" onclick="runContractReviewReleaseTest(false)">Check configuration and saved test</button>
+            <input type="hidden" id="adminContractReviewFingerprint">
+            <label style="display:block;margin:.75rem 0"><input type="checkbox" id="adminContractReviewPaidVerified" onchange="document.getElementById('adminContractReviewReleaseRun').disabled=contractReviewReleaseBusy||!this.checked||document.getElementById('adminContractReviewReleaseRun').dataset.ready!=='true'"> I verified that this exact key belongs to the existing funded Home offer flow project.</label>
+            <button id="adminContractReviewReleaseRun" type="button" disabled data-ready="false" onclick="runContractReviewReleaseTest(true)">Run approved fictional review once</button>
+            <pre id="adminContractReviewReleaseStatus" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cream);margin-top:.75rem">Check configuration before running the approved test.</pre>
+          </details>
           ${['andrewchri@gmail.com', 'andrew@ondemanddfw.com'].includes(String(hofAuth.session?.user?.email || '').toLowerCase()) ? `<details style="margin-top:1rem;">
             <summary>Purchase signing test</summary>
             <p class="admin-muted">One nonbinding placement check for andrewchri@gmail.com and brewbqinfo@gmail.com only. Both recipients can sign independently. No client document is changed.</p>
