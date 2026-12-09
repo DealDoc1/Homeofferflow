@@ -57,13 +57,19 @@ def recovery_payload(packet, fields):
     return payload
 
 
+def canonical_provider_status(document):
+    """Normalize spelling case only; unknown lifecycle states stay unknown."""
+    value = document.get('status') if isinstance(document, dict) else None
+    status = value.strip().lower() if isinstance(value, str) else None
+    known = {'created', 'draft', 'sent', 'shared', 'viewed', 'pending', 'in_progress',
+             'partially_signed', 'completed', 'canceled', 'cancelled', 'declined', 'expired', 'error'}
+    return status if status in known else 'unknown'
+
+
 def provider_state(document):
     """Allowlisted read-only state diagnosis; never a send-admission substitute."""
     document = document if isinstance(document, dict) else {}
-    status = document.get('status')
-    known = {'created', 'draft', 'sent', 'shared', 'viewed', 'pending', 'in_progress',
-             'partially_signed', 'completed', 'canceled', 'cancelled', 'declined', 'expired', 'error'}
-    return {'status': status if isinstance(status, str) and status in known else 'unknown',
+    return {'status': canonical_provider_status(document),
             'draft': document.get('draft') if type(document.get('draft')) is bool else None}
 
 
@@ -72,7 +78,7 @@ def draft_checks(document, payload):
     document = document if isinstance(document, dict) else {}
     return {
         'document_identity': document.get('id') == DOCUMENT_ID,
-        'draft_status': document.get('status') == 'draft',
+        'draft_status': canonical_provider_status(document) == 'draft',
         'test_mode': document.get('test_mode') is True,
         'document_name': document.get('name') == NAME,
         'parallel_invitations': document.get('apply_signing_order') is False,
@@ -143,7 +149,7 @@ async def recover(run, *, build, client, api_key, checkpoint, send=False):
             updated['send_recovery']['http_status'] = reply.status_code
             sent = reply.json() if reply.status_code in {200, 201} else None
             if (isinstance(sent, dict) and sent.get('id') == DOCUMENT_ID and sent.get('test_mode') is True
-                    and sent.get('status') in {'sent', 'viewed', 'pending', 'in_progress', 'completed'}):
+                    and canonical_provider_status(sent) in {'sent', 'viewed', 'pending', 'in_progress', 'completed'}):
                 updated['send_recovery']['phase'] = 'sent'
                 result.update(phase='sent', test_mode=True,
                               message='The existing nonbinding buyer test was sent to both approved inboxes. No replacement was created.')

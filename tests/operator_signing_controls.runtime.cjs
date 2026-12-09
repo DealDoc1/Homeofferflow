@@ -7,7 +7,7 @@ const start = html.indexOf('  async function runPurchaseSigningTest(');
 const end = html.indexOf('  async function loadAdminDashboard(', start);
 assert.ok(start >= 0 && end > start);
 
-function harness(phase, message = 'Scoped result') {
+function harness(phase, message = 'Scoped result', extra = {}) {
   const nodes = Object.fromEntries(['Purchase', 'Showing', 'Amendment', 'ConsumerNotice', 'ListingLead', 'ListingPackage', 'LeaseListing', 'BuyerPackage', 'BuyerEmptyGroups', 'BuyerRecovery'].flatMap(scope => [
     ['admin' + scope + 'SigningTestStatus', { textContent: '' }],
     ['admin' + scope + 'SigningTestSend', { textContent: 'Send', disabled: ['ConsumerNotice','BuyerRecovery'].includes(scope) }],
@@ -15,7 +15,7 @@ function harness(phase, message = 'Scoped result') {
   const requests = [];
   const ctx = vm.createContext({ hofAuth: { session: { access_token: 'FAKE' } },
     document: { getElementById: id => nodes[id] },
-    fetch: async (url, input) => { requests.push({ url, input }); return { ok: true, json: async () => ({ signingTest: { phase, message } }) }; },
+    fetch: async (url, input) => { requests.push({ url, input }); return { ok: true, json: async () => ({ signingTest: { phase, message, ...extra } }) }; },
   });
   vm.runInContext(html.slice(start, end), ctx);
   return { ctx, nodes, requests };
@@ -148,5 +148,18 @@ test('unexpected server content and malformed responses remain hidden', async ()
     assert.match(h.nodes.adminBuyerPackageSigningTestStatus.textContent, /could not be confirmed/);
     assert.doesNotMatch(h.nodes.adminBuyerPackageSigningTestStatus.textContent, /secret|img/);
     assert.equal(h.nodes.adminBuyerPackageSigningTestSend.disabled, true);
+  }
+});
+
+
+test('retained status diagnosis never substitutes for verified readiness or prints arbitrary values', async () => {
+  for (const [phase,status] of [['ready','draft'],['unconfirmed','created'],['unconfirmed','PRIVATE_LINK']]) {
+    const h=harness(phase,'Scoped result',{providerState:{status,draft:null}});
+    await h.ctx.runPurchaseSigningTest(false,{textContent:'Check'},'buyer-recovery');
+    assert.equal(h.nodes.adminBuyerRecoverySigningTestSend.disabled,phase!=='ready');
+    const message=h.nodes.adminBuyerRecoverySigningTestStatus.textContent;
+    assert.match(message,/API status:/);
+    assert.ok(!message.includes('PRIVATE_LINK'));
+    assert.match(message,status==='PRIVATE_LINK'?/status: unknown/:new RegExp('status: '+status));
   }
 });
