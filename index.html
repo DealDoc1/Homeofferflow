@@ -5642,12 +5642,14 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
   }
 
   let contractReviewReleaseBusy = false;
-  async function runContractReviewReleaseTest(run = false) {
-    const status = document.getElementById('adminContractReviewReleaseStatus');
-    const start = document.getElementById('adminContractReviewReleaseRun');
-    const check = document.getElementById('adminContractReviewReleaseCheck');
-    const verified = document.getElementById('adminContractReviewPaidVerified');
-    const fingerprint = document.getElementById('adminContractReviewFingerprint');
+  async function runContractReviewReleaseTest(run = false, grounding = false) {
+    const suffix = grounding === true ? "Grounding" : "";
+    const actions = grounding === true ? ["check_contract_review_grounding_test", "run_contract_review_grounding_test"] : ["check_contract_review_release_test", "run_contract_review_release_test"];
+    const status = document.getElementById('adminContractReviewReleaseStatus' + suffix);
+    const start = document.getElementById('adminContractReviewReleaseRun' + suffix);
+    const check = document.getElementById('adminContractReviewReleaseCheck' + suffix);
+    const verified = document.getElementById('adminContractReviewPaidVerified' + suffix);
+    const fingerprint = document.getElementById('adminContractReviewFingerprint' + suffix);
     if (!status || !hofAuth.session || contractReviewReleaseBusy) return;
     const owner = hofAuth.session.user?.id;
     if (run && (start.dataset.ready !== 'true' || !verified?.checked || !/^[0-9a-f]{64}$/.test(fingerprint?.value || ''))) return;
@@ -5656,7 +5658,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
     status.textContent = run ? 'Running the one approved fictional review. Do not start another request.' : 'Checking the existing configuration and saved receipt…';
     try {
       const response = await fetch('/api/admin-dashboard', {method:'POST', headers:{'Content-Type':'application/json',Authorization:`Bearer ${hofAuth.session.access_token}`},
-        body:JSON.stringify(run ? {action:'run_contract_review_release_test',expectedKeyFingerprint:fingerprint.value,confirmFictionalPaidTest:true} : {action:'check_contract_review_release_test'})});
+        body:JSON.stringify(run ? {action:actions[1],expectedKeyFingerprint:fingerprint.value,confirmFictionalPaidTest:true} : {action:actions[0]})});
       const result = await response.json().catch(() => ({}));
       if (!status.isConnected || hofAuth.session?.user?.id !== owner) return;
       if (!response.ok) throw new Error('The fixed review test could not be confirmed. Check the saved receipt before any further action.');
@@ -6252,6 +6254,14 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
             <label style="display:block;margin:.75rem 0"><input type="checkbox" id="adminContractReviewPaidVerified" onchange="document.getElementById('adminContractReviewReleaseRun').disabled=contractReviewReleaseBusy||!this.checked||document.getElementById('adminContractReviewReleaseRun').dataset.ready!=='true'"> I verified that this exact key belongs to the existing funded Home offer flow project.</label>
             <button id="adminContractReviewReleaseRun" type="button" disabled data-ready="false" onclick="runContractReviewReleaseTest(true)">Run approved fictional review once</button>
             <pre id="adminContractReviewReleaseStatus" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cream);margin-top:.75rem">Check configuration before running the approved test.</pre>
+          </details>
+          <details style="margin-top:1rem"><summary>Owner-only contract review accuracy retest (v2)</summary>
+            <p>Separate approval is required for this new v2 attempt. It checks the revised water-checkbox and closing-date evidence. The earlier v1 result stays preserved and cannot be repeated. Check the existing key fingerprint against the funded Home offer flow project first. This test uses only a fixed fictional twelve-page contract, one generation, no search tools, and at most $0.05 of existing credit. A saved or uncertain attempt is never repeated. Customer review remains disabled.</p>
+            <button id="adminContractReviewReleaseCheckGrounding" type="button" onclick="runContractReviewReleaseTest(false, true)">Check configuration and saved test</button>
+            <input type="hidden" id="adminContractReviewFingerprintGrounding">
+            <label style="display:block;margin:.75rem 0"><input type="checkbox" id="adminContractReviewPaidVerifiedGrounding" onchange="document.getElementById('adminContractReviewReleaseRunGrounding').disabled=contractReviewReleaseBusy||!this.checked||document.getElementById('adminContractReviewReleaseRunGrounding').dataset.ready!=='true'"> I approve this one v2 fictional review, at most $0.05 of existing credit, and verified this key belongs to the funded Home offer flow project.</label>
+            <button id="adminContractReviewReleaseRunGrounding" type="button" disabled data-ready="false" onclick="runContractReviewReleaseTest(true, true)">Run approved v2 review once</button>
+            <pre id="adminContractReviewReleaseStatusGrounding" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--cream);margin-top:.75rem">Check configuration before running the approved test.</pre>
           </details>
           ${['andrewchri@gmail.com', 'andrew@ondemanddfw.com'].includes(String(hofAuth.session?.user?.email || '').toLowerCase()) ? `<details style="margin-top:1rem;">
             <summary>Purchase signing test</summary>

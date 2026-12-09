@@ -1356,20 +1356,21 @@ def _render_contract_review_qa_packet():
     })
 
 
-async def _contract_review_release_qa(user, data, *, run=False):
+async def _contract_review_release_qa(user, data, *, run=False, grounding=False):
     from lib import contract_review_release_qa as qa
     from lib import contract_ai_review as review
     if (not user or user.get("email") != qa.OWNER_EMAIL
             or not await _is_platform_admin(user)):
         raise PermissionError("This test is available only to the approved owner account.")
+    run_id, revision = qa.identity(grounding)
     key = os.environ.get("GEMINI_API_KEY", "")
     async def read_run():
-        rows = await _get("hof_qa_runs?id=eq." + qa.RUN_ID
+        rows = await _get("hof_qa_runs?id=eq." + run_id
                           + "&select=id,release_name,executed_by,notes&limit=1")
         return rows[0] if len(rows or []) == 1 else None
     if not run:
-        return {"configuration": qa.key_configuration(key),
-                "receipt": qa.inspect_receipt(await read_run(), user["id"])}
+        return {"configuration": qa.key_configuration(key, grounding=grounding),
+                "receipt": qa.inspect_receipt(await read_run(), user["id"], grounding=grounding)}
     async def count_tokens(body):
         try:
             async with httpx.AsyncClient(timeout=12) as client:
@@ -1402,13 +1403,13 @@ async def _contract_review_release_qa(user, data, *, run=False):
             async with httpx.AsyncClient(timeout=12) as client:
                 response = await client.post(SUPABASE_URL + "/rest/v1/hof_qa_runs",
                     headers={**_headers(), "Prefer": "return=representation"},
-                    json={"id": qa.RUN_ID, "scenario_id": scenarios[0]["id"], "release_name": qa.REVISION,
+                    json={"id": run_id, "scenario_id": scenarios[0]["id"], "release_name": revision,
                           "environment": "production", "status": "running", "git_commit": os.environ.get("VERCEL_GIT_COMMIT_SHA", ""),
                           "packet_name": "QA ONLY - fictional resale model review", "executed_by": user["id"],
                           "started_at": receipt["startedAt"], "notes": claimed_notes})
             rows = response.json() if response.status_code == 201 else []
-            return (len(rows) == 1 and rows[0].get("id") == qa.RUN_ID
-                    and rows[0].get("executed_by") == user["id"] and rows[0].get("release_name") == qa.REVISION
+            return (len(rows) == 1 and rows[0].get("id") == run_id
+                    and rows[0].get("executed_by") == user["id"] and rows[0].get("release_name") == revision
                     and rows[0].get("notes") == claimed_notes and rows[0].get("environment") == "production")
         except Exception:
             return False
@@ -1416,12 +1417,12 @@ async def _contract_review_release_qa(user, data, *, run=False):
         return await asyncio.to_thread(review.review_pdf, packet, pages, api_key=key)
     async def finish(receipt):
         # A failed or uncertain attempt is retained, never released for retry.
-        await _patch("hof_qa_runs", "id=eq." + qa.RUN_ID
+        await _patch("hof_qa_runs", "id=eq." + run_id
                      + "&executed_by=eq." + str(user["id"]) + "&notes=eq." + urllib.parse.quote(claimed_notes, safe=""),
                      {"notes": json.dumps(receipt), "status": "passed" if receipt["phase"] == "review_ready" else "blocked",
-                      "completed_at": datetime.now(timezone.utc).isoformat()}, expected_id=qa.RUN_ID)
+                      "completed_at": datetime.now(timezone.utc).isoformat()}, expected_id=run_id)
     return await qa.run_once(user, key, data, read_run=read_run, render=_render_contract_review_qa_packet,
-                             count_tokens=count_tokens, claim=claim, generate=generate, finish=finish)
+                             count_tokens=count_tokens, claim=claim, generate=generate, finish=finish, grounding=grounding)
 
 
 async def _check_delivery_connections():
@@ -10549,12 +10550,14 @@ class handler(BaseHTTPRequestHandler):
             if not asyncio.run(_is_platform_admin(user)):
                 _json(self, 403, {"error": "Admin access is not enabled for this account."})
                 return
-            if data.get("action") in {"check_contract_review_release_test", "run_contract_review_release_test"}:
-                run_test = data["action"] == "run_contract_review_release_test"
+            if data.get("action") in {"check_contract_review_release_test", "run_contract_review_release_test",
+                                      "check_contract_review_grounding_test", "run_contract_review_grounding_test"}:
+                run_test = data["action"] in {"run_contract_review_release_test", "run_contract_review_grounding_test"}
+                grounding = data["action"] in {"check_contract_review_grounding_test", "run_contract_review_grounding_test"}
                 allowed = {"action", "expectedKeyFingerprint", "confirmFictionalPaidTest"} if run_test else {"action"}
                 if set(data) != allowed:
                     raise ValueError("The fixed test does not accept documents, prompts, models or billing changes.")
-                result = asyncio.run(_contract_review_release_qa(user, {k: v for k, v in data.items() if k != "action"}, run=run_test))
+                result = asyncio.run(_contract_review_release_qa(user, {k: v for k, v in data.items() if k != "action"}, run=run_test, grounding=grounding))
                 _json(self, 200, {"ok": True, "contractReviewTest": result})
                 return
             if data.get("action") == "check_signwell_connection":

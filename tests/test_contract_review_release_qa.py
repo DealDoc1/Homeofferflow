@@ -144,7 +144,7 @@ class ContractAndRouteTests(unittest.IsolatedAsyncioTestCase):
 
 
 class OperatorTransportTests(unittest.IsolatedAsyncioTestCase):
-    async def execute(self, *, claim_status=201, claim_error=False, finish_error=False, token_count=4500):
+    async def execute(self, *, claim_status=201, claim_error=False, finish_error=False, token_count=4500, grounding=False):
         client = AsyncMock()
         client.__aenter__.return_value = client
         async def post(url, **kwargs):
@@ -163,7 +163,7 @@ class OperatorTransportTests(unittest.IsolatedAsyncioTestCase):
              patch.object(MODULE.httpx, 'AsyncClient', return_value=client), \
              patch.object(review, 'review_pdf', return_value=reviewed()) as generate, \
              patch.dict(MODULE.os.environ, {'GEMINI_API_KEY': KEY}):
-            result = await MODULE._contract_review_release_qa(OWNER, payload, run=True)
+            result = await MODULE._contract_review_release_qa(OWNER, payload, run=True, grounding=grounding)
         return result, client, generate, save
 
     async def test_transport_confirms_claim_before_generation_and_updates_only_its_receipt(self):
@@ -178,6 +178,16 @@ class OperatorTransportTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('&notes=eq.', query)
         self.assertEqual(save.call_args.kwargs['expected_id'], qa.RUN_ID)
         self.assertNotIn(KEY, json.dumps(result))
+
+    async def test_v2_transport_claims_and_finishes_only_its_new_fixed_record(self):
+        result, client, generate, save = await self.execute(grounding=True)
+        self.assertEqual(result['revision'], qa.GROUNDING_REVISION)
+        claimed = client.post.call_args_list[1].kwargs['json']
+        self.assertEqual(claimed['id'], qa.GROUNDING_RUN_ID)
+        self.assertEqual(claimed['release_name'], qa.GROUNDING_REVISION)
+        self.assertEqual(save.call_args.kwargs['expected_id'], qa.GROUNDING_RUN_ID)
+        self.assertNotIn(qa.RUN_ID, save.call_args.args[1])
+        generate.assert_called_once()
 
     async def test_conflicting_or_uncertain_claim_stops_generation(self):
         for options in [{'claim_status':409}, {'claim_status':500}, {'claim_error':True}]:
