@@ -7,7 +7,8 @@ import json
 import httpx
 from pypdf import PdfReader
 
-MAX_PDF_BYTES = 2 * 1024 * 1024
+# Raw uploads stay below the hosting request limit; page/output limits stay fixed.
+MAX_PDF_BYTES = 3 * 1024 * 1024
 MAX_PDF_PAGES = 25
 REVIEW_MODEL = "gemini-3.1-flash-lite"
 CHECK_LABELS = {
@@ -72,7 +73,7 @@ Never decide whether the contract has been signed or executed.
 
 def pdf_page_count(body):
     if not body.startswith(b"%PDF-") or len(body) > MAX_PDF_BYTES:
-        raise ValueError("Choose a valid PDF up to 2 MB.")
+        raise ValueError("Choose a valid PDF up to 3 MB.")
     try:
         reader = PdfReader(BytesIO(body))
         if reader.is_encrypted:
