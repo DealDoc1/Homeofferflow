@@ -12,6 +12,18 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from scripts.check_custom_package_schema_snapshot import compare as compare_custom_package_schema
+from scripts.check_signing_source_schema_snapshot import compare as compare_signing_source_schema
+from scripts.check_disclosure_signing_schema_snapshot import compare as compare_disclosure_signing_schema
+
+CUSTOM_PACKAGE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/custom_document_package.schema.json"
+SIGNING_SOURCE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/signing_source_reservations.schema.json"
+DISCLOSURE_SIGNING_CONTRACT = REPO_ROOT / "scripts/qa/contracts/disclosure_signing_reservations.schema.json"
+
+
 EXPECTED_CONTRACT = "homeofferflow-release-schema-v2"
 URL_KEYS = ("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "VITE_SUPABASE_URL")
 SERVICE_KEY_KEYS = (
@@ -139,6 +151,43 @@ def fetch_readiness(url: str, service_key: str) -> dict:
         if not isinstance(core, dict) or core.get('lease_listing_ready') is not True:
             payload['ready'] = False
             payload['missing'] = [*(payload.get('missing') or []), 'lease-listing-txr1102:not-ready']
+        if payload.get('ready') is True:
+            package_probe = Request(
+                f"{url.rstrip('/')}/rest/v1/rpc/hof_custom_document_package_schema_snapshot",
+                data=b'{}', headers=request_headers(service_key), method='POST',
+            )
+            with urlopen(package_probe, timeout=30) as response:
+                snapshot = json.load(response)
+            differences = compare_custom_package_schema(snapshot, json.loads(CUSTOM_PACKAGE_CONTRACT.read_text()))
+            if differences:
+                payload['ready'] = False
+                payload['missing'] = [*(payload.get('missing') or []),
+                    *('custom-package:' + item for item in differences)]
+        if payload.get('ready') is True:
+            source_probe = Request(
+                f"{url.rstrip('/')}/rest/v1/rpc/hof_signing_source_reservation_schema_snapshot",
+                data=b'{}', headers=request_headers(service_key), method='POST',
+            )
+            with urlopen(source_probe, timeout=30) as response:
+                source_snapshot = json.load(response)
+            differences = compare_signing_source_schema(source_snapshot, json.loads(SIGNING_SOURCE_CONTRACT.read_text()))
+            if differences:
+                payload['ready'] = False
+                payload['missing'] = [*(payload.get('missing') or []),
+                    *('signing-sources:' + item for item in differences)]
+        if payload.get('ready') is True:
+            disclosure_probe = Request(
+                f"{url.rstrip('/')}/rest/v1/rpc/hof_disclosure_signing_reservation_schema_snapshot",
+                data=b'{}', headers=request_headers(service_key), method='POST',
+            )
+            with urlopen(disclosure_probe, timeout=30) as response:
+                disclosure_snapshot = json.load(response)
+            differences = compare_disclosure_signing_schema(
+                disclosure_snapshot, json.loads(DISCLOSURE_SIGNING_CONTRACT.read_text()))
+            if differences:
+                payload['ready'] = False
+                payload['missing'] = [*(payload.get('missing') or []),
+                    *('disclosure-signing:' + item for item in differences)]
     return payload
 
 
