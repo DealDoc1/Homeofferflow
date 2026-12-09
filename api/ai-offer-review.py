@@ -817,7 +817,7 @@ def _uploaded_contract_review(request, *, status_only=False):
         except ValueError:
             length = 0
         if not 1 <= length <= contract_ai_review.MAX_PDF_BYTES:
-            return send(413, {"error": "Choose a PDF up to 2 MB."})
+            return send(413, {"error": "Choose a PDF up to 3 MB."})
         body = request.rfile.read(length)
         if len(body) != length:
             return send(400, {"error": "The PDF did not upload completely. Try again."})

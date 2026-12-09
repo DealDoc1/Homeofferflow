@@ -18,8 +18,9 @@ const styles=[...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map(m=>m[1
 const ui=html.slice(html.indexOf('  function renderUploadedContractReview('),html.indexOf('  async function saveAiReviewPlaceholder(',html.indexOf('  function renderUploadedContractReview(')));
 const preview=html.slice(html.indexOf('  let pdfPreviewOpener;'),html.indexOf('  async function loadPrivateDrafts(',html.indexOf('  let pdfPreviewOpener;')));
 assert.ok(ui.length>1000 && preview.length>1000);
-const pdf=execFileSync(process.env.HOF_UI_QA_PYTHON || 'python3',['-c',
+const smallPdf=execFileSync(process.env.HOF_UI_QA_PYTHON || 'python3',['-c',
   'from pypdf import PdfWriter; from io import BytesIO; import sys; p=PdfWriter(); p.add_blank_page(width=612,height=792); p.add_blank_page(width=612,height=792); b=BytesIO(); p.write(b); sys.stdout.buffer.write(b.getvalue())']);
+const pdf=Buffer.concat([smallPdf,Buffer.alloc(2*1024*1024+64-smallPdf.length,32)]);
 const receipt={externalRequests:0,providerRequests:0,viewports:[]};
 let browser;
 (async()=>{
@@ -50,6 +51,13 @@ let browser;
    await page.locator('#hofContractReviewFile').setInputFiles({name:'fictional-contract.pdf',mimeType:'application/pdf',buffer:pdf});
    await page.getByRole('button',{name:'Review with Gemini',exact:true}).click();
    assert.equal(reviews,0,'Consent is required before a request');
+   await page.locator('input[name="share"]').check();
+   await page.locator('#hofContractReviewFile').setInputFiles({name:'oversized.pdf',mimeType:'application/pdf',buffer:Buffer.concat([smallPdf,Buffer.alloc(3*1024*1024+1-smallPdf.length,32)])});
+   await page.locator('input[name="share"]').check();
+   await page.getByRole('button',{name:'Review with Gemini',exact:true}).click();
+   await page.getByText('Choose a PDF up to 3 MB.',{exact:true}).waitFor();
+   assert.equal(reviews,0,'Oversized file must not reach the API');
+   await page.locator('#hofContractReviewFile').setInputFiles({name:'fictional-contract.pdf',mimeType:'application/pdf',buffer:pdf});
    await page.locator('input[name="share"]').check();
    await page.getByRole('button',{name:'Review with Gemini',exact:true}).click();
    await page.getByText('Review ready.',{exact:true}).waitFor();

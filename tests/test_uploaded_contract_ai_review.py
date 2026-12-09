@@ -160,3 +160,39 @@ class UploadedContractReviewTests(unittest.TestCase):
         for data in (b"<html>not a pdf</html>", b"%PDF-incomplete"):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 contract.pdf_page_count(data)
+
+
+class StandardResaleReviewCapacityTests(unittest.TestCase):
+    def test_standard_product_packet_reaches_review_without_size_rejection(self):
+        from tests.test_controlled_launch import configure_local_forms, minimal_offer, adapter
+        configure_local_forms()
+        pdf = adapter.fill_and_merge_20_19(minimal_offer(
+            buyer1='QA ONLY Fictional Buyer', seller='QA ONLY Fictional Seller',
+            address='123 Example QA Lane', city='Example City'))
+        pages = contract.pdf_page_count(pdf)
+        self.assertEqual(pages, 12)
+        request = UploadedContractReviewTests().request(pdf)
+        with patch.dict(api.os.environ, {'GEMINI_API_KEY': 'offline-key'}), \
+                patch.object(api, '_contract_review_enabled', return_value=True), \
+                patch.object(api, '_verified_user', return_value={'id': AGENT}), \
+                patch.object(api, '_contract_review_role', return_value=True), \
+                patch.object(api, '_contract_review_allowance', return_value=True) as quota, \
+                patch.object(contract, 'review_pdf', return_value={'form': 'texas_resale'}) as review, \
+                patch.object(api, '_json_response') as send:
+            api.handler.do_POST(request)
+        quota.assert_called_once_with(AGENT)
+        review.assert_called_once_with(pdf, pages, api_key='offline-key')
+        self.assertEqual(send.call_args.args[1], 200)
+
+    def test_pdf_boundary_remains_bounded_and_ui_matches_server(self):
+        pdf = (Path(__file__).with_name('fixtures') / 'trec_39_11_source.pdf').read_bytes()
+        at_limit = pdf + b' ' * (contract.MAX_PDF_BYTES - len(pdf))
+        self.assertEqual(contract.pdf_page_count(at_limit), 1)
+        with self.assertRaisesRegex(ValueError, '3 MB'):
+            contract.pdf_page_count(at_limit + b' ')
+        html = (Path(__file__).resolve().parents[1] / 'index.html').read_text()
+        ui = html.split('  function renderUploadedContractReview(', 1)[1].split('  async function saveAiReviewPlaceholder(', 1)[0]
+        self.assertIn('up to 3 MB and 25 pages', ui)
+        self.assertIn('pdf.size > 3 * 1024 * 1024', ui)
+        self.assertEqual(contract.MAX_PDF_BYTES, 3 * 1024 * 1024)
+        self.assertEqual(contract.MAX_PDF_PAGES, 25)

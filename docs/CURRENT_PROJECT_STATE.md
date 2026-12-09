@@ -1,3 +1,16 @@
+# AI standard packet capacity corrected locally — December 9, 2026
+
+Actual12-page product PDF exceeded old2MiB review limit. Review-only capacity now
+3MiB across API/helper/UI; shell255. Other uploads/page25/output1600/quota/consent/
+auth/disabled default unchanged. Real generated-packet and exact-boundary tests
+pass;47 focused, full3538/48skip and service-worker runtime checks pass. Actual
+phone/desktop UI accepts >2MiB and rejects >3MiB before send,0 external/provider
+requests; screenshots reviewed. Fictional provider input/expected facts/request/
+checksums prepared privately with network forbidden. No live call or activation.
+New branch codex/contract-review-pdf-capacity-dec9 preserves original frozen3050e3e9.
+Remote fbee2674 CI does not cover this correction; updated CI and normal release
+gates remain. Evidence: uploaded-contract-standard-packet-capacity-2026-12-09.md.
+
 # Deployments 2 and 3: combined release priority — December 8, 2026
 
 Owner explicitly prioritizes releasing buyer/custom packages and uploaded AI
