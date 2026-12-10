@@ -1963,11 +1963,43 @@ async def _buyer_package_signing_qa(user, *, send=False, draft_only=False, empty
     return await _purchase_signing_qa(user, send=send, _spec=spec)
 
 
+async def _verify_multifile_metadata_rejection(user):
+    """Allow the corrected specimen only after the exact no-document rejection."""
+    from lib import multifile_package_signing_qa as qa
+    if (not user or user.get('email') not in qa.QA_OPERATOR_EMAILS
+            or not await _is_platform_admin(user)):
+        raise PermissionError('This signing test is available only to the approved owner account.')
+    rows = await _get('hof_qa_runs?id=eq.' + qa.PREVIOUS_RUN_ID
+        + '&select=id,release_name,executed_by,notes&limit=1')
+    row = rows[0] if isinstance(rows,list) and len(rows)==1 and isinstance(rows[0],dict) else {}
+    try:
+        notes = json.loads(row.get('notes') or '{}')
+    except (ValueError,TypeError):
+        notes = {}
+    if (row.get('id') != qa.PREVIOUS_RUN_ID
+            or row.get('release_name') != qa.PREVIOUS_REVISION
+            or row.get('executed_by') != user.get('id')
+            or not isinstance(notes,dict)
+            or notes.get('qa_revision') != qa.PREVIOUS_REVISION
+            or notes.get('phase') != 'unconfirmed'
+            or notes.get('test_mode') is not True
+            or notes.get('http_status') != 422
+            or notes.get('document_id')
+            or notes.get('error_type')
+            or notes.get('reviewed_source_commit') != qa.REVIEWED_SOURCE_COMMIT
+            or notes.get('layout_sha256') != qa.LAYOUT_SHA256
+            or notes.get('create_rejection') != {
+                'http_status':422,'category':'request_validation','fields':['metadata']}):
+        raise ValueError('The earlier metadata rejection could not be confirmed. Nothing was sent.')
+
+
 async def _multifile_package_signing_qa(user, *, send=False):
     """One fixed two-file specimen using the existing protected QA reservation."""
     from copy import deepcopy
     from types import SimpleNamespace
     from lib import multifile_package_signing_qa as qa
+    if send:
+        await _verify_multifile_metadata_rejection(user)
     prepared = None
     async def build():
         nonlocal prepared

@@ -6330,7 +6330,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
           </details>
           <details style="margin-top:1rem;">
             <summary>Separate-file package test</summary>
-            <p class="admin-muted">One fictional buyer agreement with informational IABS and one separate consumer notice. Uses the existing two approved test inboxes, test mode and simultaneous invitations. Check first; only one tracked attempt can be created. No customer package is changed.</p>
+            <p class="admin-muted">One fictional buyer agreement with informational IABS and one separate consumer notice. Uses the existing two approved test inboxes, test mode and simultaneous invitations. Corrected metadata test; the rejected earlier attempt remains saved. Check first; only one corrected attempt can be created. No customer package is changed.</p>
             <button id="adminMultifilePackageSigningTestSend" type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(true, this, 'multifile-package')" disabled>Send one separate-file test</button>
             <button type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(false, this, 'multifile-package')">Check separate-file test</button>
             <div id="adminMultifilePackageSigningTestStatus" class="admin-empty" role="status" aria-live="polite">Check first. A reserved attempt will not be repeated.</div>

@@ -1,3 +1,26 @@
+# Guarded metadata-corrected owner QA candidate — December 10, 2026
+
+Fixed owner v2 encodes all provider metadata as strings. Its new attempt requires
+exact priorv1 HTTP422metadata/no-ID receipt, operator/source/layout; all ambiguous
+states block without source reads/provider calls. v1 remains untouched. Existing
+strict readback/reservation/no-repeat protections preserved. Original two PDF
+hashes,15 fields,recipients/layout/preview unchanged. Full3,472 OK/29 existing
+skips,focused21,whitespace clean. No corrected test sent/deployed yet. Next exact-
+headCI/freshcost/prebuilt release/canonical then solev2 actual provider proof.
+Evidence:docs/release-evidence/multifile-owner-metadata-correction-2026-12-10.md.
+Public count2/4. No customer package APIs/migrations or native release.
+
+# Separate-file owner QA deployed; metadata rejection isolated — December 10, 2026
+
+Production289f91d027fe11248ba5ab3c4b376968aeaa0572, READY
+dpl_xvkjzxzJPuXW95nGpZ82imVchr1n, protected release48490450330 success.
+Authenticated owner controls verified on canonical site. Sole fictional two-file
+create returned422; safe persisted diagnostic identifiesmetadata, no document ID.
+Attempt retained and Send disabled; no retry/reset. Investigation now focuses on
+provider metadata types. This is not completed-provider proof or customer package
+activation. No package migrations, native build, preview or new credential grant.
+Public count2/4; AI upload review remains live. Details below are historical.
+
 # Fixed separate-file owner QA capability prepared — December 10, 2026
 
 Production-based isolated candidate on668afd46 adds one owner/admin-only two-file

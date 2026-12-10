@@ -12,7 +12,9 @@ from lib.txr_1506 import render_txr_1506, build_signwell_fields_txr1506
 from lib.signwell_qa_transport import TRANSPORT_REVISION
 
 QA_OPERATOR_EMAILS = buyer.QA_OPERATOR_EMAILS
-QA_REVISION = 'separate-file-package-provider-2026-12-10-v1'
+QA_REVISION = 'separate-file-package-provider-2026-12-10-v2'
+PREVIOUS_REVISION = 'separate-file-package-provider-2026-12-10-v1'
+PREVIOUS_RUN_ID = 'f9e1c1e5-7c00-418c-bb37-2b81f1cdef7b'
 QA_SCENARIO = 'separate-file-package-provider'
 REVIEWED_SOURCE_COMMIT = 'b7e3886aabbe6374d92c89b10c4a64d552f681d9'
 DOCUMENT_PREFIX = 'QA ONLY - separate buyer agreement and notice - '
@@ -71,7 +73,8 @@ def _build(sources):
                       'output_pages':list(range(offset+1,offset+len(pages)+1)),'field_count':len(item['fields'])})
         offset+=len(pages)
     output=BytesIO();writer.write(output)
-    return output.getvalue(),payload,cases,hashes,layout
+    from lib.signwell_metadata import provider_payload
+    return output.getvalue(),provider_payload(payload),cases,hashes,layout
 
 
 def build(sources):

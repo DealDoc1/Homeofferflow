@@ -81,3 +81,23 @@ prebuilt release and canonical authenticated owner-control verification. Then
 run/check the sole fixed provider attempt; final e-sign acceptances need their
 normal action-time approvals and completed-PDF review. Retained buyer proof,
 customer package four migrations and native/device release remain independent.
+
+## Production result and sole provider attempt
+
+PR1504 merged289f91d027fe11248ba5ab3c4b376968aeaa0572, identical tested
+tree2a4f884bdb9fabd07b96df871f0d493a26ede87d. PR CI48489000375 passed.
+Protected release48490450330 completed successfully, including full regression,
+schema readiness, target/capacity/spend gates, prebuilt deploy and canonical PWA/API
+runtime checks. Canonicalwww.homeofferflow.com freshly resolves to READY production
+dpl_xvkjzxzJPuXW95nGpZ82imVchr1n at exact merge289f91d0. No preview or migration.
+
+Authenticated owner reloaded canonical site, opened Admin and Separate-file package
+test. Initial Check confirmed not_started and enabled the sole Send. One Send
+returned HTTP422 with no document ID. Durable runf9e1c1e5-7c00-418c-bb37-2b81f1cdef7b
+is retained at revisionseparate-file-package-provider-2026-12-10-v1,
+phaseunconfirmed, safe diagnosticrequest_validation, fieldmetadata. Send disabled.
+Read-only selected-field database query independently confirmed the receipt.
+No retry/reset/replacement. No signing invitations or completed multi-file proof
+confirmed. Exact metadata value constraints require investigation; nested lists/maps
+are present in this new composer, unlike the established flat buyer QA payload.
+Customer package release remains held; public count2/4. Native unchanged.
