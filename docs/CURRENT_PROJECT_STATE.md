@@ -1,3 +1,12 @@
+# Public release scope corrected
+
+PR1502 candidate preserves production TXR1948 renderer/revision byte-for-byte;
+unrelated font-cache change remains held in original0180e29a/4023edca. No requested
+package/AI feature or document choice removed and no existing production test
+removed. Recheck corrected head/full suite; retained buyer final acceptance/PDF,
+v2 accuracy and coordinated migration/release/cost gates remain. Prior merge
+preflight failure is historical to its wider uncorrected scope.
+
 # Deployments 2 and 3 prioritized — production-based candidate
 
 Owner reprioritized finishing public packages/AI over additional native work.

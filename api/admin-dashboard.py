@@ -182,7 +182,7 @@ TXR_RENDER_REVISIONS = {
     "TXR-1914": "txr-1914-2026-09-18-source-blanks-v2",
     "TXR-1917": "txr-1917-2026-09-18-source-blanks-v2",
     "TXR-1919": "txr-1919-2026-09-18-neutral-source-v3",
-    "TXR-1948": "txr-1948-2026-11-04-reader-cache-v3",
+    "TXR-1948": "txr-1948-2026-09-18-answer-continuation-v2",
     "TXR-1953": "txr-1953-2026-09-18-neutral-source-v4",
     "TXR-1954": "txr-1954-2026-09-18-neutral-source-v4",
     "TREC-62-0": "trec-62-0-2026-09-22-source-v1",

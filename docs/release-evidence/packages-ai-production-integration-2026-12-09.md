@@ -43,3 +43,17 @@ record, schema readiness/migrations and fresh spend/capacity checks before one
 intentional protected prebuilt release. Keep customer AI disabled until its
 accuracy gate passes. No real customer/partner messages, charges, final signature acceptance or
 production application-data writes in this candidate-preparation checkpoint.
+
+## Scope correction before release
+
+The unrelated held TXR1948 font-reader fix was excluded from this public package/
+AI candidate. Its original0180e29a/4023edca branch and source/provider gates remain
+intact. `lib/txr_1948.py` and its advertised revision now exactly match production
+61d69131. Only the additional unshipped reader-lifetime test from that separate
+fix was removed from this candidate; every existing production regression and
+the package composition/Unicode checks remain. No document choice or requested
+package/AI feature is removed. This preserves existing production PDF behavior
+and avoids accidentally bundling unrelated unverified renderer work. The prior
+preflight failure accurately applied to the earlier merged candidate; recheck
+the corrected committed head and full suite. Buyer completed-provider proof and
+AI accuracy/migration/release gates still apply independently.
