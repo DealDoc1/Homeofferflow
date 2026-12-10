@@ -101,3 +101,41 @@ usage shows0.37USD of20USD included credit used (usage can lag1hour), leaving
 canonical production still61d69131. Recheck immediately before actual release.
 No schema, model, signing acceptance, credentials, deployments or external
 messages changed in this source-verification slice.
+
+## Approved live v2 and retained buyer progress — December10 UTC
+
+Owner explicitly approved both pending actions. Clicked Agree & Finish for
+retained nonbinding buyer QA Signer A; provider visibly confirms Document
+complete for that signer, and current owner document list marks A complete/B
+pending. Restored the existing SignWell session using its Google login without
+changing credentials. No replacement, recipient edit, reminder or resend.
+Signer B invitation remains in brewbqinfo@gmail.com; current Chrome Google
+account menu contains only andrewchri@gmail.com. The owner UI exposes recipient
+replacement/reminder, not a current B signing link; neither was submitted.
+
+Ran approved v2 once from the existing owner operator, maximum estimated cost
+0.0074USD within0.05USD existing-credit authorization. Saved receipt phase
+review_ready, revision contract-review-fictional-grounding-2026-12-09-v2,
+started2026-12-10T03:32:15.580880+00:00, model gemini-3.1-flash-lite,
+7845 input tokens,1600 output cap; source PDF SHA256
+07549cf12748b8673a00dc8d0f749f1ef24897197ca8bdcfa4ff50477aae475a.
+V1 remains preserved; no reset/retry or second v2 request.
+
+All six returned findings manually matched to the exact source:
+-water p5:7I(1) checked, Buyer received water disclosure; other options unchecked.
+-broker compensation p7:12B(1)/(2) dollar/percentage contributions blank.
+-addenda p9:no Paragraph22 boxes checked.
+-seller disclosure:not attached/visible in fixed twelve-page contract.
+-dates p6:June30 + printed20 + filled31 correctly read June30,2031.
+ Model flags future date for verification, not an invented date conflict.
+-execution p10:effective date and signature lines blank.
+Rendered/visually inspected source p5,6,7,9,10; fixed-source manifest establishes
+contract-only composition. Corrects both v1 factual errors. Six keys/citations
+match; no copied client identity, invented execution date, advice to sign or
+legal compliance determination. This proves this fixed specimen, not general
+model calibration or guaranteed contract accuracy. Customer activation remains
+off until coordinated deployment/configuration and canonical verification.
+Private source/render artifacts:/private/tmp/hof-ai-provider-preparation-20261209.
+No public deployment or migration yet; completed buyer/multi-file provider
+proof and coordinated release gates remain. Approval covers the named A and
+v2 actions; final B acceptance must be handled at its actual final step.
