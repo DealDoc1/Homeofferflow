@@ -47,3 +47,10 @@ is expected negative-test output. Whitespace clean. Rolling24h deployment count6
 verified at07:09UTC (complete boundary present), safety limit12. Existing last
 fresh dashboard credit use0.39/20 at06:42UTC; refresh before dispatch, protected
 release will independently recheck spend/capacity. No v2 provider call yet.
+
+CI48493378298 stopped at committed whitespace: copied pure metadata test had one
+extra blank line at EOF, missed by working-tree-only diff check before staging.
+Removed that blank line, checked full committed comparison against production.
+No code/test behavior changed, no full local rerun needed. Read-only live boolean
+query confirmed all v1 guard predicates/operator/source/layout/no-ID facts true.
+Fresh dashboard07:12UTC included credit0.40/20 (19.60remaining,3reserve).

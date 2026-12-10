@@ -59,5 +59,3 @@ class MetadataEncodingTests(unittest.TestCase):
         self.assertEqual(request_fingerprint(payload,{'package_id':'fixed'}),before)
         payload['metadata']['document_content_fingerprints'][0]='c'*64
         self.assertNotEqual(request_fingerprint(payload,{'package_id':'fixed'}),before)
-
-
