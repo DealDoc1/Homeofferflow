@@ -16,14 +16,25 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BuyerQAReleaseBoundaryTests(unittest.TestCase):
-    def test_shared_composer_has_only_the_fixed_qa_consumer_in_product_code(self):
+    def test_shared_composer_has_only_the_two_fixed_qa_consumers_in_product_code(self):
         consumers = []
         for folder in ('lib', 'api'):
             for path in (ROOT / folder).glob('*.py'):
                 for node in ast.walk(ast.parse(path.read_text())):
                     if isinstance(node, ast.ImportFrom) and node.module == 'lib.representation_package':
                         consumers.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(consumers, ['lib/buyer_representation_signing_qa.py'])
+        self.assertEqual(sorted(consumers), ['lib/buyer_representation_signing_qa.py','lib/multifile_package_signing_qa.py'])
+
+    def test_multifile_builder_is_reachable_only_through_the_fixed_qa_specimen(self):
+        consumers=[]
+        for folder in ('lib','api'):
+            for path in (ROOT/folder).glob('*.py'):
+                for node in ast.walk(ast.parse(path.read_text())):
+                    if isinstance(node,ast.ImportFrom) and node.module=='lib' and any(a.name=='agent_document_package' for a in node.names):
+                        consumers.append(path.relative_to(ROOT).as_posix())
+        self.assertEqual(consumers,['lib/multifile_package_signing_qa.py'])
+        api=ast.parse((ROOT/'api/admin-dashboard.py').read_text())
+        self.assertNotIn('_prepare_agent_document_package_signing',{getattr(node,'name',None) for node in api.body})
 
     def test_operator_control_is_owner_scoped_and_disabled_until_status_check(self):
         html = (ROOT / 'index.html').read_text()

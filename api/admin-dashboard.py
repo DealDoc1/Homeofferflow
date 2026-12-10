@@ -1875,53 +1875,59 @@ async def _agent_iabs_profile_pdf(user, *, expected_id, expected_updated_at):
     return response.content, row
 
 
+async def _buyer_package_qa_sources(user):
+    from lib import buyer_representation_signing_qa as qa
+    payloads = {}
+    for code, digest in qa.SOURCE_HASHES.items():
+        form_code = 'TXR-' + code[3:]
+        rows = await _get('hof_brokerage_form_sources?'
+            f'form_code=eq.{form_code}&source_revision=eq.06-15-26'
+            '&status=eq.approved&authorization_attested=is.true'
+            '&select=id,brokerage_id,form_code,source_revision,status,authorization_attested,source_sha256,storage_bucket,storage_path'
+            '&order=updated_at.desc,id.desc&limit=1')
+        if len(rows or []) != 1:
+            raise ValueError('The reviewed buyer QA source is unavailable. Nothing was sent.')
+        source = rows[0]
+        path = source.get('storage_path')
+        try:
+            uuid.UUID(str(source.get('id')))
+            office = str(uuid.UUID(str(source.get('brokerage_id'))))
+        except (ValueError, TypeError, AttributeError):
+            raise ValueError('The buyer QA source identity could not be confirmed.') from None
+        if (source.get('form_code') != form_code or source.get('source_revision') != '06-15-26'
+                or source.get('status') != 'approved' or source.get('authorization_attested') is not True
+                or source.get('source_sha256') != digest
+                or source.get('storage_bucket') != 'brokerage-form-sources'
+                or not isinstance(path, str) or len(path) > 500
+                or not path.startswith(office + '/') or not path.endswith('.pdf')
+                or any(part in {'', '.', '..'} for part in path.split('/'))):
+            raise ValueError('The buyer QA source differs from the reviewed private revision.')
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                response = await client.get(f'{SUPABASE_URL}/storage/v1/object/brokerage-form-sources/'
+                    f'{urllib.parse.quote(path, safe="/")}', headers=_headers())
+        except Exception:
+            raise ValueError('The private buyer QA source could not be loaded. Nothing was sent.') from None
+        if (response.status_code != 200 or len(response.content) > 10_485_760
+                or hashlib.sha256(response.content).hexdigest() != digest):
+            raise ValueError('The downloaded buyer QA source differs from the reviewed PDF.')
+        payloads[code] = response.content
+    # Preserve authenticated ownership and version checks. Never accept an
+    # IABS URL, account ID, source ID or PDF supplied in the action body.
+    profile = await _agent_iabs_profile_record(user)
+    payloads['IABS'], _ = await _agent_iabs_profile_pdf(
+        user, expected_id=profile['id'], expected_updated_at=profile['updated_at'])
+    return payloads
+
+
+
 async def _buyer_package_signing_qa(user, *, send=False, draft_only=False, empty_groups=False, recover=False):
     """One fixed buyer/notice/IABS specimen through the protected QA journal."""
     from types import SimpleNamespace
     from lib import buyer_representation_signing_qa as qa
 
     async def build():
-        payloads = {}
-        for code, digest in qa.SOURCE_HASHES.items():
-            form_code = 'TXR-' + code[3:]
-            rows = await _get('hof_brokerage_form_sources?'
-                f'form_code=eq.{form_code}&source_revision=eq.06-15-26'
-                '&status=eq.approved&authorization_attested=is.true'
-                '&select=id,brokerage_id,form_code,source_revision,status,authorization_attested,source_sha256,storage_bucket,storage_path'
-                '&order=updated_at.desc,id.desc&limit=1')
-            if len(rows or []) != 1:
-                raise ValueError('The reviewed buyer QA source is unavailable. Nothing was sent.')
-            source = rows[0]
-            path = source.get('storage_path')
-            try:
-                uuid.UUID(str(source.get('id')))
-                office = str(uuid.UUID(str(source.get('brokerage_id'))))
-            except (ValueError, TypeError, AttributeError):
-                raise ValueError('The buyer QA source identity could not be confirmed.') from None
-            if (source.get('form_code') != form_code or source.get('source_revision') != '06-15-26'
-                    or source.get('status') != 'approved' or source.get('authorization_attested') is not True
-                    or source.get('source_sha256') != digest
-                    or source.get('storage_bucket') != 'brokerage-form-sources'
-                    or not isinstance(path, str) or len(path) > 500
-                    or not path.startswith(office + '/') or not path.endswith('.pdf')
-                    or any(part in {'', '.', '..'} for part in path.split('/'))):
-                raise ValueError('The buyer QA source differs from the reviewed private revision.')
-            try:
-                async with httpx.AsyncClient(timeout=20) as client:
-                    response = await client.get(f'{SUPABASE_URL}/storage/v1/object/brokerage-form-sources/'
-                        f'{urllib.parse.quote(path, safe="/")}', headers=_headers())
-            except Exception:
-                raise ValueError('The private buyer QA source could not be loaded. Nothing was sent.') from None
-            if (response.status_code != 200 or len(response.content) > 10_485_760
-                    or hashlib.sha256(response.content).hexdigest() != digest):
-                raise ValueError('The downloaded buyer QA source differs from the reviewed PDF.')
-            payloads[code] = response.content
-        # Preserve authenticated ownership and version checks. Never accept an
-        # IABS URL, account ID, source ID or PDF supplied in the action body.
-        profile = await _agent_iabs_profile_record(user)
-        payloads['IABS'], _ = await _agent_iabs_profile_pdf(
-            user, expected_id=profile['id'], expected_updated_at=profile['updated_at'])
-        return qa.build_packet(payloads)
+        return qa.build_packet(await _buyer_package_qa_sources(user))
 
     spec = SimpleNamespace(**{key: getattr(qa, key) for key in (
         'QA_OPERATOR_EMAILS', 'QA_REVISION', 'QA_SCENARIO', 'QA_RECIPIENTS',
@@ -1955,6 +1961,30 @@ async def _buyer_package_signing_qa(user, *, send=False, draft_only=False, empty
             return await recovery.recover(rows[0], build=build, client=client,
                 api_key=SIGNWELL_API_KEY, checkpoint=checkpoint, send=send)
     return await _purchase_signing_qa(user, send=send, _spec=spec)
+
+
+async def _multifile_package_signing_qa(user, *, send=False):
+    """One fixed two-file specimen using the existing protected QA reservation."""
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from lib import multifile_package_signing_qa as qa
+    prepared = None
+    async def build():
+        nonlocal prepared
+        packet, payload, cases = qa.build(await _buyer_package_qa_sources(user))
+        prepared = (hashlib.sha256(packet).hexdigest(), deepcopy(payload))
+        return packet, deepcopy(payload['fields']), cases
+    def payload(packet, fields, release_sha):
+        if (prepared is None or release_sha != qa.REVIEWED_SOURCE_COMMIT
+                or hashlib.sha256(packet).hexdigest() != prepared[0]
+                or fields != prepared[1]['fields']):
+            raise ValueError('The separate-file QA specimen could not be confirmed. Nothing was sent.')
+        return deepcopy(prepared[1])
+    spec = SimpleNamespace(**{key:getattr(qa,key) for key in (
+        'QA_OPERATOR_EMAILS','QA_REVISION','QA_SCENARIO','QA_RECIPIENTS','REVIEWED_SOURCE_COMMIT',
+        'DOCUMENT_PREFIX','QA_TITLE','QA_DESCRIPTION','RENDER_REVISION','TEST_LABEL','VERIFY_DRAFT','LAYOUT_SHA256')},
+        build_packet=build,build_payload=payload)
+    return await _purchase_signing_qa(user,send=send,_spec=spec)
 
 
 async def _lease_listing_signing_qa(user, *, send=False):
@@ -10669,6 +10699,12 @@ class handler(BaseHTTPRequestHandler):
                     raise ValueError("The retained test does not accept custom documents or settings.")
                 result = asyncio.run(_buyer_package_signing_qa(user, recover=True,
                     send=data["action"] == "recover_retained_buyer_signing_test"))
+                _json(self, 200, {"ok": True, "signingTest": result})
+                return
+            if data.get("action") in {"check_multifile_package_signing_test", "send_multifile_package_signing_test"}:
+                if set(data) != {'action'}:
+                    raise ValueError('Use the fixed separate-file signing test.')
+                result = asyncio.run(_multifile_package_signing_qa(user, send=data['action'] == 'send_multifile_package_signing_test'))
                 _json(self, 200, {"ok": True, "signingTest": result})
                 return
             if data.get("action") in {"send_buyer_package_signing_test", "check_buyer_package_signing_test"}:
