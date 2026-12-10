@@ -1,4 +1,4 @@
-"""Keep this release a protected test capability, without customer activation."""
+"""Keep fixed QA and owner-scoped package consumers explicitly bounded."""
 import ast
 from copy import deepcopy
 from hashlib import sha256
@@ -30,9 +30,22 @@ class BuyerQAReleaseBoundaryTests(unittest.TestCase):
                 inspect(ast.parse(path.read_text()), path.relative_to(ROOT).as_posix())
         self.assertEqual(consumers, {
             ('lib/buyer_representation_signing_qa.py', None),
+            ('lib/multifile_package_signing_qa.py', None),
             ('api/admin-dashboard.py', '_append_representation_package'),
             ('api/admin-dashboard.py', '_prepare_agent_document_package_signing'),
         })
+
+    def test_multifile_builder_consumers_are_fixed_qa_and_owned_customer_api_only(self):
+        consumers = set()
+        for folder in ('lib', 'api'):
+            for path in (ROOT / folder).glob('*.py'):
+                for node in ast.walk(ast.parse(path.read_text())):
+                    if isinstance(node, ast.ImportFrom) and node.module == 'lib' and any(
+                            alias.name == 'agent_document_package' for alias in node.names):
+                        consumers.add(path.relative_to(ROOT).as_posix())
+        self.assertEqual(consumers, {'lib/multifile_package_signing_qa.py','api/admin-dashboard.py'})
+        api = ast.parse((ROOT / 'api/admin-dashboard.py').read_text())
+        self.assertIn('_prepare_agent_document_package_signing', {getattr(node,'name',None) for node in api.body})
 
     def test_operator_control_is_owner_scoped_and_disabled_until_status_check(self):
         html = (ROOT / 'index.html').read_text()

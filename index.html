@@ -5697,6 +5697,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
       'buyer-package': ['BuyerPackage', 'send_buyer_package_signing_test', 'check_buyer_package_signing_test'],
       'buyer-default-message': ['BuyerDefaultMessage', 'create_buyer_package_default_message_draft', 'check_buyer_package_default_message_draft'],
       'buyer-recovery': ['BuyerRecovery', 'recover_retained_buyer_signing_test', 'check_retained_buyer_signing_test'],
+      'multifile-package': ['MultifilePackage', 'send_multifile_package_signing_test', 'check_multifile_package_signing_test'],
       'buyer-empty-groups': ['BuyerEmptyGroups', 'send_buyer_package_empty_groups_signing_test', 'check_buyer_package_empty_groups_signing_test']
     };
     if (!Object.prototype.hasOwnProperty.call(controls, scope)) return;
@@ -6327,6 +6328,13 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
             <button id="adminBuyerDefaultMessageSigningTestSend" type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(true, this, 'buyer-default-message')" disabled>Create one test draft</button>
             <button type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(false, this, 'buyer-default-message')">Check draft</button>
             <div id="adminBuyerDefaultMessageSigningTestStatus" class="admin-empty" style="margin-top:.5rem;" role="status" aria-live="polite">Check draft first.</div>
+          </details>
+          <details style="margin-top:1rem;">
+            <summary>Separate-file package test</summary>
+            <p class="admin-muted">One fictional buyer agreement with informational IABS and one separate consumer notice. Uses the existing two approved test inboxes, test mode and simultaneous invitations. Corrected metadata test; the rejected earlier attempt remains saved. Check first; only one corrected attempt can be created. No customer package is changed.</p>
+            <button id="adminMultifilePackageSigningTestSend" type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(true, this, 'multifile-package')" disabled>Send one separate-file test</button>
+            <button type="button" class="admin-contact-action" style="min-height:44px" onclick="runPurchaseSigningTest(false, this, 'multifile-package')">Check separate-file test</button>
+            <div id="adminMultifilePackageSigningTestStatus" class="admin-empty" role="status" aria-live="polite">Check first. A reserved attempt will not be repeated.</div>
           </details>
           <details style="margin-top:1rem;">
             <summary style="color:var(--gray-light);cursor:pointer;">Buyer package corrected request test</summary>

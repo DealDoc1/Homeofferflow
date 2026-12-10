@@ -236,7 +236,7 @@ class SignwellStatusRuntimeTests(unittest.TestCase):
         self.run_js('''
           for (const kind of Object.keys(tables)) {
             for (const status of ['pending','in_progress','signed','document_signed']) {
-              const res=await run(kind,{status});
+              const res=await run(kind,{status,recipients:[{status:'signed'}]});
               assert.equal(res.code,200);
               assert.equal(res.body.status,'Partially Signed');
               assert.notEqual(writes[0].payload.status,'signed');
@@ -309,9 +309,30 @@ class SignwellStatusRuntimeTests(unittest.TestCase):
         self.run_js('''
           for (const [provider,expected] of Object.entries({sent:'Sent for Signature',
             viewed:'Buyer Viewed',pending:'Partially Signed',declined:'Rejected',canceled:'Rejected',expired:'Expired'})) {
-            const res=await run('offerId',{status:provider});
+            const res=await run('offerId',{status:provider,recipients:[{status:'signed'}]});
             assert.equal(res.code,200);
             assert.equal(writes[0].payload.status,expected);
+          }
+        ''')
+
+    def test_unconfirmed_pending_never_updates_saved_state_or_claims_dispatch(self):
+        self.run_js('''
+          for (const kind of Object.keys(tables)) {
+            for (const recipients of [[],[{status:'pending'}],[{status:'awaiting_signature'}],
+                [{embedded_signing_url:'https://example.test/sign'}],
+                [{role:'copy_only',status:'signed'}]]) {
+              for (const extra of [{},{responseShape:'status_only'}]) {
+                const res=await run(kind,{status:'pending',recipients},'refresh_status',extra);
+                assert.equal(res.code,400);
+                assert.equal(res.body.ok,undefined);
+                assert.equal(writes.length,0);
+                assert.equal(eventWrites.length,0);
+              }
+            }
+            const recovered=await run(kind,{status:'pending',recipients:[{status:'signed'}]});
+            assert.equal(recovered.code,200);
+            assert.equal(recovered.body.status,'Partially Signed');
+            assert.equal(writes.length,1);
           }
         ''')
 

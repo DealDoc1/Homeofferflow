@@ -77,7 +77,7 @@ function cleanStatusLabel(status) {
   if (['sent', 'shared', 'awaiting buyer signature', 'awaiting signature', 'awaiting signatures'].includes(compact)) return 'Awaiting Buyer Signature';
   if (compact === 'viewed') return 'Viewed';
   // SignWell's document_signed event concerns one signer, not the packet.
-  if (['signed', 'pending', 'in progress', 'partial', 'partially signed'].includes(compact)) return 'Partially Signed';
+  if (['signed', 'in progress', 'partial', 'partially signed'].includes(compact)) return 'Partially Signed';
   if (compact === 'declined') return 'Declined';
   if (compact === 'expired') return 'Expired';
   if (['canceled', 'cancelled'].includes(compact)) return 'Cancelled';
@@ -113,6 +113,16 @@ function extractDocumentStatus(document = {}) {
     document.data?.document_status ||
     '';
 
+  if (String(rawStatus).trim().toLowerCase() === 'pending') {
+    // Pending also occurs before dispatch (for example, provider spam holds).
+    // Require actual recipient progress, never a generated signing URL.
+    const progressed = extractRecipientStatuses(document, true).some(recipient => {
+      const role = String(recipient.role || '').trim().toLowerCase().replace(/[_\s-]+/g, ' ');
+      return !['cc', 'copy', 'carbon copy', 'copy only', 'cc only'].includes(role) &&
+        ['viewed', 'signed', 'completed', 'complete'].includes(String(recipient.status || '').trim().toLowerCase());
+    });
+    return progressed ? 'Partially Signed' : '';
+  }
   return cleanStatusLabel(rawStatus);
 }
 

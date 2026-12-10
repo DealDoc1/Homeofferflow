@@ -77,7 +77,8 @@ class DeliveryFixture:
             return self.response({}, 402)
         if self.failure == 'timeout_draft':
             raise TimeoutError('provider response lost')
-        self.documents[doc_id]['status'] = 'completed' if self.failure == 'timeout_completed' else 'sent'
+        self.documents[doc_id]['status'] = ('pending' if self.failure == 'pending' else
+                                           'completed' if self.failure == 'timeout_completed' else 'sent')
         if self.failure == 'webhook_first':
             self.row.update(status='signed', signed_at='2026-09-15T11:00:00Z')
         if self.failure in {'timeout_sent', 'timeout_completed'}:
@@ -185,6 +186,25 @@ class SignwellDeliveryAdapterTests(unittest.TestCase):
             f.failure = 'timeout_sent'
             result = await f.deliver()
             self.assertEqual(result['state'], 'sent')
+            self.assertEqual((f.creates, f.sends), (1, 1))
+        self.run_case(scenario)
+
+    def test_unconfirmed_pending_preserves_saved_draft_and_recovers_same_id_without_repeat(self):
+        async def scenario(f):
+            f.failure = 'pending'
+            with self.assertRaises(DELIVERY.DeliveryPending):
+                await f.deliver()
+            doc_id = f.row['signwell_document_id']
+            self.assertEqual(f.row['status'], 'draft')
+            self.assertFalse(f.row.get('sent_at'))
+            with self.assertRaises(DELIVERY.DeliveryPending):
+                await f.deliver()
+            self.assertEqual((f.creates, f.sends), (1, 1))
+            f.documents[doc_id]['recipients'][0]['status'] = 'signed'
+            result = await f.deliver()
+            self.assertEqual(result['state'], 'sent')
+            self.assertEqual(result['document_id'], doc_id)
+            self.assertEqual(f.row['status'], 'sent')
             self.assertEqual((f.creates, f.sends), (1, 1))
         self.run_case(scenario)
 
