@@ -1,3 +1,12 @@
+# Public packages/AI corrected candidate passes CI
+
+Code head bc6aaade passes CI48462669803, including golden PDFs/signer geometry;
+full local suite3,586 OK/48 existing skips. Corrected committed-head preflight
+passes against production61d69131. Prior TXR1948 preflight failure belongs to
+the wider historical candidate, not this corrected scope. Buyer and actual
+multi-file completed-provider proof, v2 accuracy, coordinated migrations and
+fresh cost/release checks remain required. Production has not changed.
+
 # Public release scope corrected
 
 PR1502 candidate preserves production TXR1948 renderer/revision byte-for-byte;

@@ -57,3 +57,24 @@ and avoids accidentally bundling unrelated unverified renderer work. The prior
 preflight failure accurately applied to the earlier merged candidate; recheck
 the corrected committed head and full suite. Buyer completed-provider proof and
 AI accuracy/migration/release gates still apply independently.
+
+## Corrected candidate verification
+
+Exact code head bc6aaadeaa9d24eebbeafd1b35063d7e930c2319 passed GitHub CI
+48462669803, including unit tests, approved golden packet rendering, standalone
+TXR signer geometry and Supabase branch preflight. The corrected local full
+suite passed 3,586 tests with 48 existing skips in 61.403 seconds; private log
+/private/tmp/hof-public-packages-ai-final-full.log. Committed-head release
+preflight against production61d69131 passes: no packet/form source or mapping
+change detected. This mechanical pass does not replace actual multi-file
+provider completion or AI accuracy review.
+
+The source-renderer exclusion above supersedes the older TXR1948 gate for this
+release only. That separate fix remains preserved. Remaining public gates:
+retained buyer completion/PDF review, actual multi-file provider completion,
+one newly authorized v2 accuracy run, coordinated schema readiness/migrations,
+fresh deployment/spend checks and canonical post-release verification. Owner
+v2 read-only configuration refresh still reports not_started; estimated maximum
+0.0074USD, existing-credit cap0.05USD. No generation or acceptance performed.
+Vercel CLI has no stored credentials; use existing protected GitHub production
+workflow for release, without creating a new credential or bypassing its gates.
