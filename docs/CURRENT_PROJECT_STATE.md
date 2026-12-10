@@ -1,3 +1,19 @@
+# Deployments 2 and 3 prioritized — production-based candidate
+
+Owner reprioritized finishing public packages/AI over additional native work.
+New isolated checkout:.codex/worktrees/packages-ai-production/homeofferflow,
+branch codex/packages-ai-production-dec9, code mergedff62efd on production61d69131.
+Preserved all production CAS/strict buyer recovery/grounded AI/v1-v2 QA behavior;
+no native features included.44 focused and full3,587 backend checks OK/48 skips.
+Four migration hashes match; hosted metadata confirms all three tables absent.
+Exact-head release preflight correctly stops pending completed TXR1948 proof;
+no release authority inferred from local tests. Buyer QA Signer A is now at Agree
+& Finish after nonbinding fields, awaiting action-time final acceptance approval.
+V2 test remains not_started; new one-call <=0.05USD existing-credit approval
+requested. No generation, final signature, resend, schema change or deployment.
+Production remains READY61d69131/dpl_C4TcjUjCQHtwZCeNwtcY7EdEW5Dn.
+Evidence:docs/release-evidence/packages-ai-production-integration-2026-12-09.md.
+
 # AI standard packet capacity corrected locally — December 9, 2026
 
 Actual12-page product PDF exceeded old2MiB review limit. Review-only capacity now

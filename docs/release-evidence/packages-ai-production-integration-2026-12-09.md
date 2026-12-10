@@ -1,0 +1,45 @@
+# Public packages and AI candidate on verified production
+
+Local merge checkpoint dff62efd26d63aa9247d705d5bf6fa7385fad3eb combines preserved
+0180e29a packages/AI with production61d691319287adcce19587a45224eb86c085802b.
+No native branch/features included. Six conflict files resolved; production
+strict retained-buyer readback and v1/v2 isolated QA helpers/tests retained.
+Exact function comparison confirms production disclosure CAS/version save and
+owner QA operator unchanged. Grounded AI helper also byte-identical to production.
+Public worker256 retires stale prior package/AI pages on eventual release.
+Automatic Git deployment remains false; no deploy/preview/migration performed.
+
+44 focused checks passed. Complete candidate backend3,587 tests OK/48 existing
+skips (61.439s), log/private/tmp/hof-public-packages-ai-full.log. No provider/model
+calls from tests. Four pending migration files exactly match the reviewed hashes
+in packages-ai-migrations-2026-12-08.json. Read-only hosted metadata confirms
+package/signing-reservation/disclosure-reservation tables remain absent; no
+application data queried or written. Apply only in coordinated verified release.
+
+Real exact-head release preflight is NOT passed: it stops for completed packet/
+form evidence because this candidate includes the held TXR1948 reader-cache fix.
+The earlier pre-commit preflight saw the base HEAD, not staged merge content, and
+is not candidate evidence. Do not use it to authorize deployment. Preserve the
+renderer source/point-of-use/completed provider review requirements documented in
+txr1948-reader-cache-revalidation-2026-12-09.md; do not substitute another form's
+buyer QA for this scope or fabricate a completed release evidence file.
+
+Live browser verification this workstream:
+- Retained buyer invitation opened without creating/resending a document. SignWell
+  visibly labels it test mode and not legally binding. QA Signer A initials and
+  signature fields completed, reaching Agree & Finish. That final e-signature
+  disclosure acceptance remains pending action-time approval. No final submission.
+- Corrected v2 review configuration readback: unchanged funded-key fingerprint,
+  gemini-3.1-flash-lite, maximum estimated0.0074USD within0.05USD existing-credit
+  cap, phase not_started. No count/generation/claim/replay/activation performed.
+  Requested one new v2 authorization separately from already-used v1 approval.
+- Canonical production freshly verified READY61d69131/
+  dpl_C4TcjUjCQHtwZCeNwtcY7EdEW5Dn before these steps; remains unchanged.
+
+Next: exact-head CI, complete approved buyer signing and signed-PDF checks,
+one approved v2 generation and source-grounded accuracy review, remaining
+TXR1948 authenticated/source/provider proof, completed scope-specific release
+record, schema readiness/migrations and fresh spend/capacity checks before one
+intentional protected prebuilt release. Keep customer AI disabled until its
+accuracy gate passes. No real customer/partner messages, charges, final signature acceptance or
+production application-data writes in this candidate-preparation checkpoint.
