@@ -1207,6 +1207,8 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
 .platform-card { background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.09); border-radius:14px; padding:1rem; margin-bottom:1rem; }
 .platform-card h4 { color:var(--gold-light); font-size:0.86rem; text-transform:uppercase; letter-spacing:0.06em; margin-bottom:0.75rem; }
 .platform-card p { color:var(--gray-light); font-size:0.86rem; line-height:1.55; margin:0.25rem 0 0.75rem; }
+.contract-review-card summary { color:var(--white); cursor:pointer; }
+.contract-review-card small, .contract-review-card label, .contract-review-card li { color:var(--gray-light); }
 .listing-workspace-secondary { padding:0; overflow:hidden; }
 .listing-workspace-secondary > summary { cursor:pointer; list-style:none; padding:1rem; color:var(--gold-light); font-size:.86rem; font-weight:800; letter-spacing:.04em; }
 .listing-workspace-secondary > summary::-webkit-details-marker { display:none; }
@@ -4831,6 +4833,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
 
   function resetProfileForSessionChange(session) {
     if ((hofAuth.session?.user?.id || null) === (session?.user?.id || null)) return;
+    window.hofClearUploadedContractReview?.();
     window.hofClosePdfPreview?.(false);
     window.closeOfferDetail?.();
     window.hofUnderContract?.dismiss?.();
@@ -18318,6 +18321,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     const el = document.getElementById('aiFoundationPanel');
     if (!el) return;
     const score = estimateOfferScoreFromCurrentState();
+    window.hofClearUploadedContractReview?.();
     el.className = '';
     el.innerHTML = `
       <div class="platform-card">
@@ -18336,6 +18340,160 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
           <div class="platform-list-item"><strong>Plain-English explanation</strong>Buyer/agent summary before signing or sending.</div>
         </div>
       </div>`;
+    renderUploadedContractReview(el);
+  }
+
+  function renderUploadedContractReview(panel) {
+    const owner = hofAuth.session?.user?.id;
+    const epoch = window.__hofAccountProfileEpoch;
+    const role = hofAuth.authoritativeRole || hofAuth.role;
+    if (!owner || !['agent', 'broker', 'brokerage_admin', 'team_lead'].includes(role)) return;
+
+    const card = document.createElement('details');
+    card.className = 'platform-card contract-review-card';
+    card.innerHTML = `
+      <summary><strong>Review an uploaded contract</strong></summary>
+      <p>Check a Texas 1–4 Family Residential Contract (Resale) and its attachments. Findings include page references where available.</p>
+      <p role="status" aria-live="polite"></p>
+      <form hidden>
+        <div class="field"><label for="hofContractReviewFile">Contract PDF</label>
+          <input id="hofContractReviewFile" type="file" accept="application/pdf,.pdf" required>
+          <small>One PDF, up to 3 MB and 25 pages. Share only the pages needed for review. Google processes the PDF and may log it temporarily for safety or legal requirements.</small>
+        </div>
+        <label style="display:flex;align-items:flex-start;gap:.55rem;margin-top:.75rem;"><input type="checkbox" name="share" required style="margin-top:.2rem;"> <span>I have permission to send this PDF to Google Gemini for this review.</span></label>
+        <div class="platform-actions"><button type="submit">Review with Gemini</button></div>
+      </form>
+      <section hidden aria-label="Contract review findings" style="margin-top:1rem;"></section>`;
+    panel.prepend(card);
+
+    const status = card.querySelector('[role="status"]');
+    const form = card.querySelector('form');
+    const file = form.querySelector('input[type="file"]');
+    const share = form.elements.share;
+    const submit = form.querySelector('button');
+    const findings = card.querySelector('section');
+    const endpoint = '/api/ai-offer-review?mode=contract-review';
+    const isCurrent = () => card.isConnected && hofAuth.session?.user?.id === owner
+      && window.__hofAccountProfileEpoch === epoch;
+    const headers = () => ({ Authorization: `Bearer ${hofAuth.session.access_token}` });
+    let controller;
+    let openPreview;
+    let checked = false;
+    const closeContractPreview = () => {
+      if (openPreview?.isConnected) window.hofClosePdfPreview?.(false);
+      openPreview = null;
+    };
+    window.hofClearUploadedContractReview = () => {
+      controller?.abort();
+      closeContractPreview();
+      card.remove();
+      window.hofClearUploadedContractReview = null;
+    };
+
+    card.addEventListener('toggle', async () => {
+      if (!card.open || checked || controller || !isCurrent()) return;
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), 15000);
+      status.textContent = 'Checking review availability…';
+      try {
+        const response = await fetch(endpoint, { headers: headers(), signal: controller.signal, cache: 'no-store' });
+        if (!isCurrent()) return;
+        if (!response.ok || (await response.json()).available !== true) throw new Error();
+        if (!isCurrent()) return;
+        checked = true;
+        form.hidden = false;
+        status.textContent = '';
+      } catch (_) {
+        if (isCurrent()) status.textContent = 'Contract review is unavailable. Reopen this section to try again.';
+      } finally {
+        clearTimeout(timeout);
+        controller = null;
+      }
+    });
+
+    file.addEventListener('change', () => {
+      closeContractPreview();
+      share.checked = false;
+      findings.replaceChildren();
+      findings.hidden = true;
+      status.textContent = '';
+    });
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const pdf = file.files[0];
+      if (!isCurrent() || !checked || controller || !share.checked || !pdf) return;
+      if (pdf.size === 0 || pdf.size > 3 * 1024 * 1024) {
+        status.textContent = 'Choose a PDF up to 3 MB.';
+        return;
+      }
+      controller = new AbortController();
+      const timeout = setTimeout(() => controller?.abort(), 60000);
+      file.disabled = share.disabled = submit.disabled = true;
+      closeContractPreview();
+      findings.replaceChildren();
+      findings.hidden = true;
+      status.textContent = 'Reviewing the PDF…';
+      try {
+        const response = await fetch(endpoint, {
+          method: 'POST', body: pdf, signal: controller.signal,
+          headers: { ...headers(), 'Content-Type': 'application/pdf', 'X-HOF-Contract-Consent': 'true' },
+        });
+        const review = await response.json();
+        if (!isCurrent()) return;
+        if (!response.ok) {
+          status.textContent = review.error || 'The review could not finish. Try again later.';
+          return;
+        }
+        if (review.form === 'unsupported' || review.form === 'unreadable') {
+          status.textContent = review.form === 'unsupported'
+            ? 'Choose a Texas 1–4 Family Residential Contract (Resale).'
+            : 'The contract could not be read clearly. Try a clearer PDF.';
+          return;
+        }
+        if (review.form !== 'texas_resale' || !Array.isArray(review.checks)) throw new Error();
+        const statusLabels = { observed: 'Observed', needs_review: 'Verify this', not_visible: 'Couldn’t verify' };
+        const heading = document.createElement('h4');
+        heading.textContent = 'Review findings';
+        const intro = document.createElement('p');
+        intro.textContent = 'Verify these findings against the original pages and attachments before acting.';
+        const list = document.createElement('ul');
+        list.style.paddingInlineStart = '1.2rem';
+        for (const check of review.checks) {
+          const item = document.createElement('li');
+          const label = document.createElement('strong');
+          label.textContent = check.label;
+          item.append(label, document.createTextNode(` — ${statusLabels[check.status] || 'Verify this'}. ${check.note}`));
+          if (Number.isInteger(check.page) && check.page > 0 && check.page <= review.pageCount) {
+            const showPage = document.createElement('button');
+            showPage.type = 'button';
+            showPage.className = 'btn-secondary';
+            showPage.style.margin = '.4rem 0 .5rem';
+            showPage.textContent = `Open PDF page ${check.page}`;
+            showPage.addEventListener('click', () => {
+              if (!isCurrent() || file.files[0] !== pdf || controller) return;
+              if (typeof window.hofShowPdfPreview !== 'function') {
+                status.textContent = `Open your original PDF to review page ${check.page}.`;
+                return;
+              }
+              const previewPdf = pdf.slice(0, pdf.size, 'application/pdf');
+              openPreview = window.hofShowPdfPreview(previewPdf, 'Uploaded contract', showPage, { page: check.page });
+            });
+            item.append(document.createElement('br'), showPage);
+          }
+          list.append(item);
+        }
+        findings.append(heading, intro, list);
+        findings.hidden = false;
+        status.textContent = 'Review ready.';
+      } catch (_) {
+        if (isCurrent()) status.textContent = 'The review could not finish. Try again later.';
+      } finally {
+        clearTimeout(timeout);
+        controller = null;
+        file.disabled = share.disabled = submit.disabled = false;
+      }
+    });
   }
 
   async function saveAiReviewPlaceholder() {
@@ -26699,10 +26857,12 @@ function hofSpreadsheetCsvCell(value) {
     if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
   };
 
-  root.hofShowPdfPreview = function hofShowPdfPreview(blob, formCode, opener = document.activeElement) {
+  root.hofShowPdfPreview = function hofShowPdfPreview(blob, formCode, opener = document.activeElement, { page } = {}) {
     root.hofClosePdfPreview(false);
     pdfPreviewOpener = opener;
     const blobUrl = URL.createObjectURL(blob);
+    const hasPage = Number.isInteger(page) && page > 0;
+    const viewUrl = hasPage ? `${blobUrl}#page=${page}` : blobUrl;
     const modal = document.createElement('div');
     modal.id = 'hofPdfPreviewModal';
     modal.className = 'hof-pdf-preview-modal';
@@ -26729,8 +26889,8 @@ function hofSpreadsheetCsvCell(value) {
     download.download = `HomeOfferFlow-${String(formCode || 'document').replace(/[^a-zA-Z0-9_-]+/g, '-')}.pdf`;
     const open = document.createElement('a');
     open.className = 'btn-secondary';
-    open.textContent = 'Open to print';
-    open.href = blobUrl;
+    open.textContent = hasPage ? `Open PDF page ${page} in a new tab` : 'Open to print';
+    open.href = viewUrl;
     open.target = '_blank';
     open.rel = 'noopener noreferrer';
     const actions = document.createElement('div');
@@ -26739,13 +26899,15 @@ function hofSpreadsheetCsvCell(value) {
     const frame = document.createElement('iframe');
     frame.className = 'hof-pdf-preview-frame';
     frame.title = `${formCode || 'Form'} PDF preview`;
-    frame.src = blobUrl;
+    frame.src = viewUrl;
     frame.tabIndex = -1;
     header.append(title, actions);
     dialog.appendChild(header);
     if (navigator.pdfViewerEnabled === false) {
       const message = document.createElement('p');
-      message.textContent = 'Your browser can’t display this PDF here. Download a copy to review it.';
+      message.textContent = hasPage
+        ? `Your browser can’t display this PDF here. Open it in a new tab or download a copy and go to page ${page}.`
+        : 'Your browser can’t display this PDF here. Download a copy to review it.';
       dialog.appendChild(message);
     } else {
       dialog.appendChild(frame);
@@ -26769,6 +26931,7 @@ function hofSpreadsheetCsvCell(value) {
     document.body.appendChild(modal);
     previewBackground.forEach(element => { element.inert = true; });
     close.focus();
+    return modal;
   };
 
   async function loadPrivateDrafts(ownerId, signal) {
