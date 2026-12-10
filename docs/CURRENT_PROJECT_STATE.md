@@ -1,3 +1,28 @@
+# Fixed separate-file owner QA capability prepared — December 10, 2026
+
+Production-based isolated candidate on668afd46 adds one owner/admin-only two-file
+QA test through the existing server reservation/readback/send tool. No credential
+export/new CLI grant needed for this path. Actual generated PDFs,15 fields and
+recipients exactly match the prepared actual customer-path QA specimen. New fixed
+revision; prior bundled buyer completion retained. Customer package APIs remain
+absent; pure shared builder is reachable only by the fixed QA module. Customer
+functions unchanged; existing QA source authorization extracted unchanged.
+58 focused checks plus21 boundary/source checks pass; final full3,462 OK/29
+existing skips with reviewed private sources/IABS hash. Phone owner controls and
+unsigned execution pages reviewed. No provider call/send, tracker/schema write,
+preview, build or deployment. Repo Git deployment flag remainsfalse. Unused local
+CLI path retired before any attempt; sole intended path is the tracked owner tool.
+Next exact-head CI, fresh cost/headroom/schema verification and intentional prebuilt
+owner-tool release, canonical check, then one actual provider test. This is not
+completed multi-file provider evidence or customer package activation.
+Evidence:docs/release-evidence/multifile-owner-qa-preparation-2026-12-10.md.
+
+Current checkout:.codex/worktrees/multifile-qa-production/homeofferflow.
+Held customer package branch:.codex/worktrees/packages-ai-production/homeofferflow,
+headb7e3886a/PR1502 with successfulCI48481718285. Native local checkpointb631d0f6
+remains in October22/hof-native-launch; no new TestFlight build. Public count2/4.
+Production freshly observed READYdpl_DuWQXMTFuq4SWwMapNVmPMZFv5XF and main668afd46.
+
 # AI upload-review integration — December 7, 2026
 
 The recovered contract-review-integration-2026-12-07 checkout integrates the

@@ -33,6 +33,20 @@ def document_matches_signing_request(document, expected_fields, expected_recipie
     if expected_by_id is None or returned_by_id is None or set(expected_by_id) != set(returned_by_id):
         return False
 
+    # Each outer array belongs to the corresponding source file. Flattening
+    # alone can accept a correct field placed on the wrong document. Keep the
+    # established single-file readback contract; multi-file plans must retain
+    # their exact file-local field membership, including empty file groups.
+    if len(expected_fields) > 1:
+        returned_groups = document['fields']
+        if len(returned_groups) != len(expected_fields):
+            return False
+        for expected_group, returned_group in zip(expected_fields, returned_groups):
+            expected_ids = {str(field.get('api_id') or '').strip() for field in expected_group}
+            returned_ids = {str(field.get('api_id') or '').strip() for field in returned_group}
+            if expected_ids != returned_ids:
+                return False
+
     for api_id, expected in expected_by_id.items():
         returned = returned_by_id[api_id]
         if str(expected.get("recipient_id") or "").strip() != str(returned.get("recipient_id") or "").strip():

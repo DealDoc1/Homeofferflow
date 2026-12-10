@@ -59,3 +59,37 @@ class RequestVerificationTests(unittest.TestCase):
             self.document['fields'] = fields
             self.assertFalse(self.check())
         self.assertFalse(matches(None, self.fields, self.recipients))
+
+
+class MultifileVerificationTests(unittest.TestCase):
+    def setUp(self):
+        self.fields = [[{'api_id': 'agreement-signature', 'recipient_id': 'buyer',
+            'type': 'signature', 'page': 2, 'x': 20, 'y': 30, 'width': 100, 'height': 25},
+            {'api_id': 'agreement-date', 'recipient_id': 'buyer', 'type': 'date',
+             'page': 2, 'x': 120, 'y': 30, 'width': 60, 'height': 18}],
+            [{'api_id': 'notice-signature', 'recipient_id': 'buyer', 'type': 'signature',
+              'page': 6, 'x': 20, 'y': 30, 'width': 100, 'height': 25}], []]
+        self.recipients = [{'id': 'buyer', 'name': 'QA Buyer', 'email': 'qa@example.test'}]
+        self.document = copy.deepcopy({'fields': self.fields, 'recipients': self.recipients})
+
+    def test_same_file_reordering_and_numeric_serialization_remain_supported(self):
+        self.document['fields'][0].reverse()
+        self.document['fields'][0][0]['x'] = '120.1'
+        self.assertTrue(matches(self.document, self.fields, self.recipients))
+
+    def test_swapped_source_groups_cannot_pass_with_identical_global_field_map(self):
+        self.document['fields'][0], self.document['fields'][1] = self.document['fields'][1], self.document['fields'][0]
+        self.assertFalse(matches(self.document, self.fields, self.recipients))
+
+    def test_one_moved_field_is_rejected_even_when_geometry_and_signer_are_unchanged(self):
+        self.document['fields'][1].append(self.document['fields'][0].pop())
+        self.assertFalse(matches(self.document, self.fields, self.recipients))
+
+    def test_collapsed_files_or_missing_informational_group_are_rejected(self):
+        for returned in [[sum(self.document['fields'], [])], self.document['fields'][:-1]]:
+            with self.subTest(groups=len(returned)):
+                self.assertFalse(matches({'fields': returned, 'recipients': self.recipients}, self.fields, self.recipients))
+
+    def test_empty_informational_file_cannot_move_to_another_source_position(self):
+        self.document['fields'].insert(0, self.document['fields'].pop())
+        self.assertFalse(matches(self.document, self.fields, self.recipients))
