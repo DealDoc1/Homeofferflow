@@ -1,3 +1,21 @@
+# AI upload-review integration — December 7, 2026
+
+The recovered contract-review-integration-2026-12-07 checkout integrates the
+disabled AI candidate with current production-equivalent c0fa70d0/a8e28221.
+Current admin, Stripe, subscription, retained buyer-recovery and TXR-1508 runtime
+files remain byte-identical to production. Only merge conflict: shell marker,
+v249 after production v248 (reconcile if the separate v253 package ships first).
+Full candidate passes 3,369 tests (45 skips); 59 focused checks pass (9 skips),
+and 11 preview/offline-shell Node checks pass. Offline phone/desktop consent,
+cited-page, focus-return and account-cleanup journeys pass; findings screenshots
+were reviewed, external/provider requests=0. Production viewer regression is
+retained against the shared citation-aware helper. No AI activation, provider
+call, billing/key change, push, hosted write or deployment. Current private
+project/key/budget/data handling and a permitted fictional provider run remain
+unverified; November 27's prepay readback is historical. Exact final CI/release/
+cost/canonical gates remain. Four-launch accounting stays 1/4.
+Evidence: docs/release-evidence/uploaded-contract-production-integration-2026-12-07.md.
+
 # HomeOfferFlow current lease release state
 
 November 28, 2026. This checkout is the isolated release candidate, not the
