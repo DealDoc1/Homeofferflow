@@ -1,3 +1,15 @@
+# Guarded metadata-corrected owner QA candidate — December 10, 2026
+
+Fixed owner v2 encodes all provider metadata as strings. Its new attempt requires
+exact priorv1 HTTP422metadata/no-ID receipt, operator/source/layout; all ambiguous
+states block without source reads/provider calls. v1 remains untouched. Existing
+strict readback/reservation/no-repeat protections preserved. Original two PDF
+hashes,15 fields,recipients/layout/preview unchanged. Full3,472 OK/29 existing
+skips,focused21,whitespace clean. No corrected test sent/deployed yet. Next exact-
+headCI/freshcost/prebuilt release/canonical then solev2 actual provider proof.
+Evidence:docs/release-evidence/multifile-owner-metadata-correction-2026-12-10.md.
+Public count2/4. No customer package APIs/migrations or native release.
+
 # Separate-file owner QA deployed; metadata rejection isolated — December 10, 2026
 
 Production289f91d027fe11248ba5ab3c4b376968aeaa0572, READY

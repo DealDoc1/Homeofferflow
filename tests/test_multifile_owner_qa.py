@@ -29,7 +29,7 @@ class MultifileOwnerCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.get=AsyncMock(side_effect=[SCENARIO,[]]);self.checkpoint=AsyncMock()
         self.patches=[patch.object(MODULE,'SIGNWELL_ENABLED',True),patch.object(MODULE,'SIGNWELL_API_KEY','PRIVATE_KEY'),
             patch.object(MODULE,'_is_platform_admin',AsyncMock(return_value=True)),patch.object(MODULE,'_get',self.get),
-            patch.object(MODULE,'_patch',self.checkpoint),patch.object(MODULE,'_buyer_package_qa_sources',self.sources),
+            patch.object(MODULE,'_patch',self.checkpoint),patch.object(MODULE,'_verify_multifile_metadata_rejection',AsyncMock()),patch.object(MODULE,'_buyer_package_qa_sources',self.sources),
             patch.object(MODULE.httpx,'AsyncClient',return_value=self.client),self.build]
         for item in self.patches:item.start();self.addCleanup(item.stop)
         self.client.get.return_value=response(200,{**deepcopy(self.payload),'id':DOCUMENT_ID,'status':'draft'})
@@ -75,7 +75,7 @@ class MultifileActualSourceTests(unittest.TestCase):
         packet,payload,cases=qa.build(sources)
         self.assertEqual(sha256(packet).hexdigest(),qa.PACKET_SHA256);self.assertEqual([len(group) for group in payload['fields']],[6,9]);self.assertEqual(len(payload['files']),2)
         self.assertEqual(tuple(sha256(base64.b64decode(f['file_base64'])).hexdigest() for f in payload['files']),qa.FILE_SHA256)
-        self.assertEqual(payload['metadata']['layout_sha256'],qa.LAYOUT_SHA256);self.assertNotIn('custom_document_package_id',payload['metadata'])
+        self.assertTrue(all(isinstance(v,str) for v in payload['metadata'].values()));self.assertEqual(payload['metadata']['layout_sha256'],qa.LAYOUT_SHA256);self.assertNotIn('custom_document_package_id',payload['metadata'])
         self.assertNotIn('checkbox_groups',payload);self.assertFalse(payload['reminders']);self.assertFalse(payload['apply_signing_order']);self.assertTrue(payload['draft']);self.assertTrue(payload['test_mode'])
         self.assertEqual(payload['recipients'],list(qa.QA_RECIPIENTS));self.assertEqual([c['field_count'] for c in cases],[6,9])
         for key in sources:
@@ -88,3 +88,38 @@ class MultifileOwnerControlTests(unittest.TestCase):
     def test_actual_control_actions_and_uncertain_states_never_enable_another_attempt(self):
         import subprocess
         subprocess.run(['node','tests/multifile_owner_control.runtime.cjs'],check=True,capture_output=True,text=True)
+
+
+class CorrectedMetadataAttemptGateTests(unittest.IsolatedAsyncioTestCase):
+    def rejected(self):
+        notes={'qa_revision':qa.PREVIOUS_REVISION,'phase':'unconfirmed','test_mode':True,
+            'http_status':422,'reviewed_source_commit':qa.REVIEWED_SOURCE_COMMIT,
+            'layout_sha256':qa.LAYOUT_SHA256,'create_rejection':{
+            'http_status':422,'category':'request_validation','fields':['metadata']}}
+        return {'id':qa.PREVIOUS_RUN_ID,'release_name':qa.PREVIOUS_REVISION,
+            'executed_by':USER['id'],'notes':json.dumps(notes)}
+    async def test_only_exact_no_document_metadata_rejection_permits_corrected_attempt(self):
+        row=self.rejected(); original=deepcopy(row)
+        with patch.object(MODULE,'_is_platform_admin',AsyncMock(return_value=True)),patch.object(MODULE,'_get',AsyncMock(return_value=[row])):
+            await MODULE._verify_multifile_metadata_rejection(USER)
+        self.assertEqual(row,original)
+    async def test_uncertainty_or_existing_document_never_permits_new_attempt(self):
+        for key,value in [('document_id',DOCUMENT_ID),('http_status',500),('phase','started'),
+            ('error_type','TimeoutError'),('test_mode',False),('layout_sha256','changed'),
+            ('reviewed_source_commit','changed'),('qa_revision','wrong'),
+            ('create_rejection',{'http_status':422,'category':'signature_fields','fields':['fields']})]:
+            row=self.rejected();notes=json.loads(row['notes']);notes[key]=value;row['notes']=json.dumps(notes)
+            with self.subTest(key=key),patch.object(MODULE,'_is_platform_admin',AsyncMock(return_value=True)),patch.object(MODULE,'_get',AsyncMock(return_value=[row])),self.assertRaises(ValueError):
+                await MODULE._verify_multifile_metadata_rejection(USER)
+        for key,value in [('id','wrong'),('executed_by','other-owner'),('release_name','wrong'),('notes','bad-json')]:
+            row=self.rejected();row[key]=value
+            with self.subTest(key=key),patch.object(MODULE,'_is_platform_admin',AsyncMock(return_value=True)),patch.object(MODULE,'_get',AsyncMock(return_value=[row])),self.assertRaises(ValueError):
+                await MODULE._verify_multifile_metadata_rejection(USER)
+    async def test_nonowner_gate_reads_nothing(self):
+        with patch.object(MODULE,'_get',AsyncMock()) as get, self.assertRaises(PermissionError):
+            await MODULE._verify_multifile_metadata_rejection({**USER,'email':'other@example.test'})
+        get.assert_not_awaited()
+    async def test_failed_prior_gate_prevents_coordinator_and_source_reads(self):
+        with patch.object(MODULE,'_verify_multifile_metadata_rejection',AsyncMock(side_effect=ValueError('held'))),patch.object(MODULE,'_purchase_signing_qa',AsyncMock()) as coordinator,patch.object(MODULE,'_buyer_package_qa_sources',AsyncMock()) as sources,self.assertRaises(ValueError):
+            await MODULE._multifile_package_signing_qa(USER,send=True)
+        coordinator.assert_not_awaited();sources.assert_not_awaited()
