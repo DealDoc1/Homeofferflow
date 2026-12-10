@@ -139,3 +139,25 @@ Private source/render artifacts:/private/tmp/hof-ai-provider-preparation-2026120
 No public deployment or migration yet; completed buyer/multi-file provider
 proof and coordinated release gates remain. Approval covers the named A and
 v2 actions; final B acceptance must be handled at its actual final step.
+
+## Retained buyer completed-provider pass
+
+A fresh SignWell completion email at2026-12-10T03:39:29Z confirms BOTH QA
+signers completed the retained document. This supersedes the earlier B-pending
+observation; no B login, acceptance click, reminder or resend by this run.
+Downloaded the actual Gmail PDF attachment after the browser download timed
+out; no retry of a provider signing/send operation. Private completed PDF:
+buyer-completed-provider-2026-12-10/completed.pdf under the secondary root.
+4779310bytes, SHA25622cf624640d74085a19f02c79a48d4515a55abacadd8f4e47f0ccd4f93b3061a.
+
+Nine completed pages; all15 provider fields measured inside current mapped
+regions (7initials,4signatures,4dates). Current map fingerprint exactly equals
+the retained reviewed82092c5ca574ff4a10d7fdd42e6d815a5ace9b16ac2c57f3505d84059c6cfdfd.
+All pages visibly marked nonbinding test; IABS raster bytes exactly match the
+unsigned source and no signing field targets its page. Visually inspected
+completed execution pages2/8 and all initials footers on1/3/4/5/6/7: correct
+roles, legible complete dates, marks above lines, no displacement. Private
+measurements/render crops preserved with the completed file. This proves the
+ordinary one-client/associate composed packet, not separate-file custom
+composition or other signer branches. That actual multi-file check and
+coordinated migration/release/cost/canonical verification still remain.
