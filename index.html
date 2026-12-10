@@ -27001,6 +27001,7 @@ function hofSpreadsheetCsvCell(value) {
       ['agent', 'broker', 'brokerage_admin', 'broker_admin', 'owner', 'team_lead', 'seller', 'buyer', 'investor', 'user'].includes(role);
   };
   const draftCache = new Map();
+  const loadedSellerDisclosureSnapshots = new WeakMap();
   const {renderResponses, renderWaterResponses, collectDisclosureResponses, syncDisclosureDetails} = root.hofDisclosureInterview;
   async function approvedSources() {
     return root.hofLoadApprovedFormCatalog();
@@ -27054,6 +27055,8 @@ function hofSpreadsheetCsvCell(value) {
       const workspace = document.getElementById('hofSellerDisclosureWorkspace');
       if (workspace) workspace.open = true;
       card.dataset.loadedDraftId = draft.id || '';
+      card.dataset.loadedDraftUpdatedAt = draft.updated_at || '';
+      loadedSellerDisclosureSnapshots.set(card, JSON.parse(JSON.stringify(draft)));
       card.dataset.sellerDraftId = draft.id || '';
       const sendButton = document.getElementById('hofSendSellerReview');
       if (sendButton) sendButton.disabled = !(draft.id && document.getElementById('hofSellerEmail')?.value.trim());
@@ -27137,7 +27140,7 @@ function hofSpreadsheetCsvCell(value) {
       if (document.getElementById('hofSaveSellerDraft')?.disabled) return report('Your disclosure is saving. Please wait before opening another listing.');
       fieldIds.forEach(id => { const field = document.getElementById(id); if (field) field.value = ''; });
       responses.forEach(field => { field.value = ''; });
-      delete card.dataset.loadedDraftId;
+      delete card.dataset.loadedDraftId; delete card.dataset.loadedDraftUpdatedAt; loadedSellerDisclosureSnapshots.delete(card);
       delete card.dataset.sellerDraftId;
       const select = document.getElementById('hofSellerWorkspace');
       if (!Array.from(select.options).some(option => option.value === String(listing.id))) {
@@ -27210,7 +27213,7 @@ function hofSpreadsheetCsvCell(value) {
     if (!isCurrent() || document.getElementById('hofSellerDisclosureCard') !== card ||
         document.getElementById('hofSaveSellerDraft')?.disabled) return;
     fields.forEach(id => { document.getElementById(id).value = ''; }); responses.forEach(f => { f.value = ''; });
-    delete card.dataset.loadedDraftId; delete card.dataset.sellerDraftId;
+    delete card.dataset.loadedDraftId; delete card.dataset.loadedDraftUpdatedAt; loadedSellerDisclosureSnapshots.delete(card); delete card.dataset.sellerDraftId;
     document.getElementById('hofSellerWorkspace').value = '';
     document.getElementById('hofSellerAddress').value = context.propertyAddress || '';
     document.getElementById('hofSeller1').value = context.seller1Name || '';
@@ -27523,10 +27526,11 @@ function hofSpreadsheetCsvCell(value) {
       const token = root.hofAuth?.session?.access_token;
       const sellerNames = [document.getElementById('hofSeller1').value, document.getElementById('hofSeller2').value].map(v => v.trim()).filter(Boolean);
       const buyerNames = [document.getElementById('hofBuyer1').value, document.getElementById('hofBuyer2').value].map(v => v.trim()).filter(Boolean);
-      const savedDraft = draftCache.get(String(card.dataset.loadedDraftId || ''));
+      const savedDraft = loadedSellerDisclosureSnapshots.get(card);
       const responseData = collectDisclosureResponses(card, 'seller', savedDraft?.response_data || {});
       const waterRightsData = collectDisclosureResponses(card, 'water', savedDraft?.water_rights_data || {});
       const payload = {action:card.dataset.loadedDraftId ? 'update_seller_disclosure_draft' : 'create_seller_disclosure_draft',draftId:card.dataset.loadedDraftId || '',formCode:'TREC-55-1',disclosureSourceId:document.getElementById('hofSellerSource').value,waterSourceId:document.getElementById('hofWaterSource').value || null,listingWorkspaceId:document.getElementById('hofSellerWorkspace').value || null,propertyAddress:document.getElementById('hofSellerAddress').value,sellerNames,buyerNames,responseData,waterRightsData};
+      if (card.dataset.loadedDraftId) payload.expectedUpdatedAt = card.dataset.loadedDraftUpdatedAt || '';
       if (!token) { status.textContent = 'Sign in before saving this seller disclosure.'; return; }
       if (!payload.disclosureSourceId || !payload.propertyAddress.trim() || !sellerNames.length) {
         status.textContent = 'Enter the property address, at least one seller, and choose the approved TREC-55-1 form.';
@@ -27536,11 +27540,21 @@ function hofSpreadsheetCsvCell(value) {
       saveButton.setAttribute('aria-busy', 'true');
       saveButton.textContent = 'Saving…';
       status.textContent = 'Saving your disclosure…';
+      activeSellerDisclosurePreview?.abort();
+      activeSellerDisclosurePreview = null;
       retryPreview.hidden = true;
       try {
         const response = await fetch('/api/admin-dashboard',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer ' + token},body:JSON.stringify(payload)});
         const result = await response.json().catch(() => ({}));
         if (!isCurrent()) return;
+        if (response.status === 409 && result.refreshRequired === true) {
+          status.textContent = 'This disclosure changed while you were editing. Your entries are still here. Keep a copy of any changes, then reopen the saved disclosure before saving again.';
+          delete card.dataset.sellerDraftId;
+          const sendButton = document.getElementById('hofSendSellerReview');
+          if (sendButton) sendButton.disabled = true;
+          void refreshDrafts();
+          return;
+        }
         if (response.status >= 400 && response.status < 500) {
           const fallback = 'We couldn’t save the disclosure. Review your answers and try again.';
           status.textContent = root.hofCustomerActionError?.(new Error(result.error), fallback) || fallback;
@@ -27549,8 +27563,13 @@ function hofSpreadsheetCsvCell(value) {
         if (!response.ok) throw new Error('Could not save the seller disclosure.');
         const draftId = result.draft?.id;
         if (typeof draftId !== 'string' || !draftId.trim()) throw new Error('Saved disclosure could not be confirmed.');
+        if (payload.draftId && payload.draftId !== draftId || typeof result.draft?.updated_at !== 'string'
+            || !/(Z|[+-]\d\d:\d\d)$/.test(result.draft.updated_at) || !Number.isFinite(Date.parse(result.draft.updated_at))) throw new Error('Saved disclosure version could not be confirmed.');
         card.dataset.sellerDraftId = draftId;
         card.dataset.loadedDraftId = draftId;
+        card.dataset.loadedDraftUpdatedAt = result.draft.updated_at;
+        draftCache.set(String(draftId), result.draft);
+        loadedSellerDisclosureSnapshots.set(card, JSON.parse(JSON.stringify(result.draft)));
         const sendButton = document.getElementById('hofSendSellerReview');
         if (sendButton) sendButton.disabled = !document.getElementById('hofSellerEmail').value.trim();
         void refreshDrafts();

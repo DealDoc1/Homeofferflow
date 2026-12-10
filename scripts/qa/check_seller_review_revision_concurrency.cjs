@@ -193,6 +193,7 @@ async function main() {
     await reject(()=>rpc(service,q2,qChanged.reviewContentRevision),'42501');
     await admin.query('update public.hof_seller_disclosure_review_links set revoked_at=now() where id=$1',[q1]);
     await reject(()=>rpc(service,q1,qChanged.reviewContentRevision),'42501');
+    await require('./disclosure_save_concurrency_cases.cjs')({admin,a,b,owner,brokerage,createDraft,row,blocked,check});
     await require('./purchase_disclosure_binding_cases.cjs')({admin,service,actor,a,b,owner,brokerage,render,
       createDraft,createLink,attest,cache,row,blocked,check,reject});
     console.log(JSON.stringify({result:'PASS',checks,scope:'review, questionnaire and purchase-disclosure binding against isolated PostgreSQL',nothingSent:true,productionChanged:false}));

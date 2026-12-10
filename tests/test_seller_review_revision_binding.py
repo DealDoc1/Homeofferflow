@@ -19,7 +19,7 @@ DRAFT = {"id": "22222222-2222-4222-8222-222222222222",
          "brokerage_id": "33333333-3333-4333-8333-333333333333",
          "agent_user_id": "11111111-1111-4111-8111-111111111111",
          "seller_names": ["QA Seller One", "QA Seller Two"],
-         "review_content_revision": VERSION, "seller_review_attested": False}
+         "review_content_revision": VERSION, "seller_review_attested": False, "updated_at": "2026-12-09T20:00:00Z"}
 
 
 def links():
@@ -203,7 +203,7 @@ class SellerReviewRevisionBindingTests(unittest.TestCase):
     def test_save_losing_race_to_signature_claim_is_not_reported_as_saved(self):
         with patch.object(API, "_prepare_seller_disclosure_draft_record", AsyncMock(return_value=(DRAFT["brokerage_id"], {}))), \
              patch.object(API, "_get", AsyncMock(return_value=[DRAFT])), patch.object(API.httpx, "AsyncClient", Client):
-            with self.assertRaisesRegex(RuntimeError, "not returned"):
+            with self.assertRaisesRegex(API.SellerDisclosureSaveConflict, "changed"):
                 asyncio.run(API._update_seller_disclosure_draft(
                     {"id": DRAFT["agent_user_id"]}, {"draftId": DRAFT["id"]}))
         self.assertIn("signwell_document_id=is.null", Client.writes[0][0])
