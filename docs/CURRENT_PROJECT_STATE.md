@@ -1,3 +1,14 @@
+# Separate-file owner QA deployed; metadata rejection isolated — December 10, 2026
+
+Production289f91d027fe11248ba5ab3c4b376968aeaa0572, READY
+dpl_xvkjzxzJPuXW95nGpZ82imVchr1n, protected release48490450330 success.
+Authenticated owner controls verified on canonical site. Sole fictional two-file
+create returned422; safe persisted diagnostic identifiesmetadata, no document ID.
+Attempt retained and Send disabled; no retry/reset. Investigation now focuses on
+provider metadata types. This is not completed-provider proof or customer package
+activation. No package migrations, native build, preview or new credential grant.
+Public count2/4; AI upload review remains live. Details below are historical.
+
 # Fixed separate-file owner QA capability prepared — December 10, 2026
 
 Production-based isolated candidate on668afd46 adds one owner/admin-only two-file
