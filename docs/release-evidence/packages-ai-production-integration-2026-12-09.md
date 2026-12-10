@@ -78,3 +78,26 @@ v2 read-only configuration refresh still reports not_started; estimated maximum
 0.0074USD, existing-credit cap0.05USD. No generation or acceptance performed.
 Vercel CLI has no stored credentials; use existing protected GitHub production
 workflow for release, without creating a new credential or bypassing its gates.
+
+## Actual-source and private provider preparation
+
+Current candidate passed29 focused tests with actual SHA-pinned TXR1507,
+TXR1506 and saved IABS sources, zero skips,0.694s. The eight separate-file
+source subcases cover both file orders and ordinary, two-client, broker and
+long/Unicode cases. A network-denied wrapper captured the current API's ordinary
+preparation from intercepted fixture reads and prepared a private test-mode
+draft payload for the two existing owner QA inboxes only. Two separate PDFs:
+3pages/6fields and6pages/9fields; IABS appended once. Four artifact checksums
+were independently reread and matched. Output directory (0700; files0600):
+multifile-provider-preparation-20261210T032325Z within the secondary
+visualization root. No request, creation, send, provider completion or hosted
+package-persistence claim. This is ready specimen preparation, not final proof.
+
+Fresh read-only browser shows retained buyer signer A still at Agree & Finish
+and v2 model test not_started; requested approvals remain unanswered. Vercel
+usage shows0.37USD of20USD included credit used (usage can lag1hour), leaving
+19.63USD before the3USD reserve. Connector's complete rolling24hour list has
+4deployments, below the12deployment safety limit, all preceding this candidate;
+canonical production still61d69131. Recheck immediately before actual release.
+No schema, model, signing acceptance, credentials, deployments or external
+messages changed in this source-verification slice.
