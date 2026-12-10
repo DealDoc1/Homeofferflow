@@ -226,6 +226,26 @@ TXR_SIGNING_MAP_REVISION_ENFORCED_FORM_CODES = {
 }
 
 
+class SellerDisclosureSaveConflict(RuntimeError):
+    """A disclosure changed before its guarded save could be applied."""
+
+
+class SellerDisclosureSaveUnconfirmed(RuntimeError):
+    """The save reply cannot establish the exact owned updated snapshot."""
+
+
+def _seller_disclosure_save_stamp(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 128:
+        raise ValueError('Reopen the saved disclosure before saving changes.')
+    try:
+        stamp = datetime.fromisoformat(value.replace('Z', '+00:00'))
+        if stamp.tzinfo is None:
+            raise ValueError()
+        return stamp
+    except ValueError:
+        raise ValueError('Reopen the saved disclosure before saving changes.') from None
+
+
 class ListingSaveUnconfirmed(RuntimeError):
     """A listing draft write did not return a verifiable owner-scoped row."""
 
@@ -4995,32 +5015,56 @@ async def _update_seller_disclosure_draft(user, data):
         draft_uuid = str(uuid.UUID(draft_id))
     except (TypeError, ValueError, AttributeError):
         raise ValueError("Choose a valid seller disclosure draft.")
+    expected_stamp = _seller_disclosure_save_stamp(data['expectedUpdatedAt']) if 'expectedUpdatedAt' in data else None
     brokerage_id, record = await _prepare_seller_disclosure_draft_record(user, data)
     existing = await _get(
         "hof_seller_disclosure_drafts?"
         f"id=eq.{urllib.parse.quote(draft_uuid)}"
         f"&agent_user_id=eq.{urllib.parse.quote(user['id'])}"
         f"&brokerage_id=eq.{urllib.parse.quote(str(brokerage_id))}"
-        "&status=eq.draft&select=id,signwell_document_id,response_data&limit=1"
+        "&status=eq.draft&select=id,agent_user_id,brokerage_id,signwell_document_id,response_data,updated_at&limit=1"
     )
-    if not existing:
+    if not isinstance(existing, list) or len(existing) != 1:
         raise PermissionError("That private seller disclosure draft is unavailable.")
     if existing[0].get("signwell_document_id") or signwell_delivery.JOURNAL_KEY in (existing[0].get("response_data") or {}):
         raise PermissionError("This disclosure already has a signing request. Create a new draft to change its answers.")
+    saved = existing[0]
+    if (saved.get('id') != draft_uuid or saved.get('agent_user_id') != user['id'] or saved.get('brokerage_id') != brokerage_id):
+        raise PermissionError('That private seller disclosure draft is unavailable.')
+    try:
+        saved_stamp = _seller_disclosure_save_stamp(saved.get('updated_at'))
+    except ValueError:
+        raise SellerDisclosureSaveUnconfirmed('The current saved version could not be confirmed.') from None
+    if expected_stamp is not None and expected_stamp != saved_stamp:
+        raise SellerDisclosureSaveConflict('This disclosure changed before saving.')
     record["updated_at"] = datetime.now(timezone.utc).isoformat()
     async with httpx.AsyncClient(timeout=12) as client:
         response = await client.patch(
             f"{SUPABASE_URL}/rest/v1/hof_seller_disclosure_drafts?id=eq.{urllib.parse.quote(draft_uuid)}"
             f"&agent_user_id=eq.{urllib.parse.quote(user['id'])}"
-            f"&brokerage_id=eq.{urllib.parse.quote(str(brokerage_id))}&status=eq.draft&signwell_document_id=is.null",
+            f"&brokerage_id=eq.{urllib.parse.quote(str(brokerage_id))}&status=eq.draft&signwell_document_id=is.null"
+            f"&updated_at=eq.{urllib.parse.quote(saved['updated_at'], safe='')}"
+            f"&response_data->{signwell_delivery.JOURNAL_KEY}=is.null",
             headers={**_headers(), "Prefer": "return=representation"},
             json=record,
         )
     if response.status_code >= 300:
-        raise RuntimeError("Could not update the seller disclosure draft.")
-    rows = response.json()
-    if not isinstance(rows, list) or not rows:
-        raise RuntimeError("Seller disclosure draft was not returned after updating.")
+        raise SellerDisclosureSaveUnconfirmed("Could not update the seller disclosure draft.")
+    try:
+        rows = response.json()
+    except (ValueError, TypeError):
+        raise SellerDisclosureSaveUnconfirmed('The saved disclosure reply could not be confirmed.') from None
+    if rows == []:
+        raise SellerDisclosureSaveConflict('This disclosure changed before saving.')
+    if (not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict)
+            or rows[0].get('id') != draft_uuid or rows[0].get('signwell_document_id')
+            or any(rows[0].get(key) != value for key, value in record.items() if key != 'updated_at')):
+        raise SellerDisclosureSaveUnconfirmed('The saved disclosure reply could not be confirmed.')
+    try:
+        if _seller_disclosure_save_stamp(rows[0].get('updated_at')) == saved_stamp:
+            raise ValueError()
+    except ValueError:
+        raise SellerDisclosureSaveUnconfirmed('The saved disclosure version could not be confirmed.') from None
     return rows[0]
 
 
@@ -10460,7 +10504,14 @@ class handler(BaseHTTPRequestHandler):
                 _json(self, 200, result)
                 return
             if data.get("action") == "update_seller_disclosure_draft":
-                draft = asyncio.run(_update_seller_disclosure_draft(user, data))
+                try:
+                    draft = asyncio.run(_update_seller_disclosure_draft(user, data))
+                except SellerDisclosureSaveConflict:
+                    _json(self, 409, {'error': 'This disclosure changed while you were editing. Your entries are still here. Reopen the saved disclosure before saving again.', 'refreshRequired': True})
+                    return
+                except (SellerDisclosureSaveUnconfirmed, httpx.HTTPError):
+                    _json(self, 503, {'error': 'The save could not be confirmed. Check the saved disclosure before trying again.', 'saveUnconfirmed': True})
+                    return
                 _json(self, 200, {"status": "ok", "draft": draft, "workflowActivated": False})
                 return
             if data.get("action") == "create_seller_disclosure_review_link":

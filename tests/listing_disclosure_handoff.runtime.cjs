@@ -67,7 +67,7 @@ function setup({kind = 'sale', sellers = ['Ana García', 'Wei Chen'], address = 
     if (pending) return new Promise(resolve => {resolvePending = value => resolve(listingResponse(value));});
     return Promise.resolve(listingResponse(result));
   }
-  const choices = [];
+  const choices = [], loadedSellerDisclosureSnapshots = new WeakMap();
   const document = {getElementById: id => fields.get(id), createElement: () => {
     const modal = element();
     const keep = element(), replace = element();
@@ -80,10 +80,10 @@ function setup({kind = 'sale', sellers = ['Ana García', 'Wei Chen'], address = 
     calls.push(['confirm', modal.innerHTML]);
     if (confirm !== null) queueMicrotask(() => modal.controls[confirm ? 'replace' : 'keep'].handlers.click());
   }}};
-  vm.runInNewContext(listingRead + handoff, {root, window: root, hofAuth: root.hofAuth, document, fetch, URLSearchParams,
+  vm.runInNewContext(listingRead + handoff, {loadedSellerDisclosureSnapshots,root, window: root, hofAuth: root.hofAuth, document, fetch, URLSearchParams,
     AbortController, AbortSignal, setTimeout: () => 1, clearTimeout: () => {}, active: () => true,
     renderCard: async () => {}, syncDisclosureDetails:()=>{}, syncWaterRightsVisibility: () => {calls.push(['water']);}});
-  return {root, fields, card, responses, calls, queries, fetches, listing, timers, choices, feedback,
+  return {root, snapshots:loadedSellerDisclosureSnapshots,fields, card, responses, calls, queries, fetches, listing, timers, choices, feedback,
     setResult: value => {result = value;}, waitForQuery: () => {pending = true;}, resolve: value => resolvePending(value),
     offer,setOfferResult:value=>{offerResult=value;},
     setOfferRead: value => {readOffer = value;},
@@ -169,7 +169,7 @@ test('saved sale listing carries address and one/two seller names through an own
   assert.equal(params.get('workspace_id'), 'listing-one');
   assert.equal(params.get('limit'), '1');
   assert.equal(options.headers.Authorization, 'Bearer fictional-token');
-  assert.ok(!/\.insert\(|\.update\(|\.delete\(/.test(handoff));
+  assert.ok(p.fetches.every(([,options]) => !options.method || options.method === 'GET'));
 });
 
 test('one seller does not introduce a second seller, buyer or contact information', async () => {
@@ -181,6 +181,8 @@ test('one seller does not introduce a second seller, buyer or contact informatio
 test('existing saved disclosure and unsaved answers remain untouched when agent keeps current work', async () => {
   const p = setup({confirm: false});
   p.card.dataset.loadedDraftId = 'saved-draft';
+  p.card.dataset.loadedDraftUpdatedAt = '2026-12-09T20:00:00Z';
+  p.snapshots.set(p.card,{id:'saved-draft'});
   p.card.dataset.sellerDraftId = 'saved-draft';
   p.fields.get('hofSellerAddress').value = 'Previous property';
   p.fields.get('hofSeller1').value = 'Previous Seller';
@@ -190,6 +192,8 @@ test('existing saved disclosure and unsaved answers remain untouched when agent 
   assert.equal(p.fields.get('hofSellerAddress').value, 'Previous property');
   assert.equal(p.fields.get('hofSellerWorkspace').value, 'previous-listing');
   assert.equal(p.responses[0].value, 'Y');
+  assert.equal(p.snapshots.get(p.card).id,'saved-draft');
+  assert.equal(p.card.dataset.loadedDraftUpdatedAt,'2026-12-09T20:00:00Z');
   assert.equal(p.card.dataset.loadedDraftId, 'saved-draft');
   assert.equal(p.card.dataset.sellerDraftId, 'saved-draft');
   assert.equal(p.calls.filter(c => c[0] === 'confirm').length, 1);
@@ -198,6 +202,8 @@ test('existing saved disclosure and unsaved answers remain untouched when agent 
 test('explicit new-disclosure choice clears old answers and draft ID instead of updating the old property', async () => {
   const p = setup();
   p.card.dataset.loadedDraftId = 'saved-draft';
+  p.card.dataset.loadedDraftUpdatedAt = '2026-12-09T20:00:00Z';
+  p.snapshots.set(p.card,{id:'saved-draft'});
   p.card.dataset.sellerDraftId = 'saved-draft';
   p.fields.get('hofBuyer1').value = 'Old Buyer';
   p.fields.get('hofSellerEmail').value = 'old@example.test';
@@ -205,6 +211,8 @@ test('explicit new-disclosure choice clears old answers and draft ID instead of 
   p.responses[0].value = 'Y';
   assert.equal(await p.root.openSellerDisclosureDraftWorkspace('listing-one'), true);
   assert.equal(p.card.dataset.loadedDraftId, undefined);
+  assert.equal(p.card.dataset.loadedDraftUpdatedAt,undefined);
+  assert.equal(p.snapshots.get(p.card),undefined);
   assert.equal(p.card.dataset.sellerDraftId, undefined);
   assert.equal(p.fields.get('hofBuyer1').value, '');
   assert.equal(p.fields.get('hofSellerEmail').value, '');

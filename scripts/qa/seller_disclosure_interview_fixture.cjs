@@ -9,7 +9,7 @@ function between(start, end) {
 }
 const css = between('<style id="hof-seller-disclosure-draft-ui-v1">', '</style>').replace(/^[\s\S]*?>/, '');
 const declarations = fs.readFileSync(path.join(rootDir,'assets/seller-disclosure-interview.js'),'utf8') +
-  '\nconst draftCache=new Map();const {renderResponses,renderWaterResponses,collectDisclosureResponses,syncDisclosureDetails}=window.hofDisclosureInterview;';
+  '\nconst draftCache=new Map();const loadedSellerDisclosureSnapshots=new WeakMap();const {renderResponses,renderWaterResponses,collectDisclosureResponses,syncDisclosureDetails}=window.hofDisclosureInterview;';
 const visibility = between('  function syncWaterRightsVisibility()', '  root.loadSellerDisclosureDraft = function');
 const load = between('  root.loadSellerDisclosureDraft = function', '  let listingDisclosureHandoffRevision');
 const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

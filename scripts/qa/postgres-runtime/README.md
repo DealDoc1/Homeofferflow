@@ -33,7 +33,9 @@ This separate runner applies the actual disclosure-review revision migration
 to minimal synthetic tables. It verifies content version rotation, complete
 multi-seller evidence, private function grants, forged approval rejection,
 unchanged delivery journaling, historical evidence retention, and both actual
-row-lock orderings of simultaneous answer saves and review completion. It uses
+row-lock orderings of simultaneous answer saves and review completion. It also
+checks guarded agent saves against concurrent editors/signing claims, fresh-version
+retry and absent versus explicit-null journal predicates. It uses
 a fresh private Unix-socket cluster with no TCP listener and stops it in
 `finally`. It is not production-schema or live PostgREST/provider evidence.
 
