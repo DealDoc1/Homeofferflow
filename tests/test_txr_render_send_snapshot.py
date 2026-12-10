@@ -115,6 +115,12 @@ class RenderSendFixture:
         return self.response(self.document)
 
     async def post(self, url, *, json, **kwargs):
+        if url.endswith('/rpc/hof_reserve_signing_sources'):
+            self.test.assertEqual(json['p_agent_user_id'], USER['id'])
+            self.test.assertIsNone(json['p_package_id'])
+            if json['p_sources'][0]['updated_at'] != self.row['updated_at']:
+                return self.response({'code': '40001'}, 500)
+            return self.response(True)
         if url.endswith('/documents'):
             self.test.assertIsNone(self.document)
             self.test.assertIs(json['draft'], True)
@@ -274,17 +280,13 @@ class TxrRenderSendSnapshotTests(unittest.TestCase):
     def test_another_tab_edit_cannot_send_the_old_or_mixed_copy(self):
         f = RenderSendFixture(self)
         f.edit_during_download = True
-        with self.assertRaises(MODULE.signwell_delivery.DeliveryPending):
+        with self.assertRaises(MODULE.signwell_delivery.DeliveryMismatch):
             f.run()
         self.assertEqual(f.sends, 0)
         self.assertEqual(f.row['client_names'], ['Changed in another tab'])
         self.assertNotIn('signwell_document_id', f.row)
-        # At most a private unsent provider draft is created; no invitation.
-        self.assertEqual(f.document['status'], 'draft')
-        text = '\n'.join(p.extract_text() for p in PdfReader(BytesIO(
-            base64.b64decode(f.document['files'][0]['file_base64']))).pages)
-        self.assertIn('Draft Client One', text)
-        self.assertNotIn('Changed in another tab', text)
+        # The source version is now checked before even a private provider draft.
+        self.assertIsNone(f.document)
 
     def test_changed_source_revision_stops_before_download_or_provider_creation(self):
         f = RenderSendFixture(self)

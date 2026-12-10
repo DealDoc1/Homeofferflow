@@ -53,19 +53,30 @@ class SignwellStatusRuntimeTests(unittest.TestCase):
           const assert = require('node:assert/strict');
           const vm = require('node:vm');
           const source = require('node:fs').readFileSync(SOURCE_PATH,'utf8');
-          const writes = [], providerCalls = [], eventWrites = [];
+          const writes = [], providerCalls = [], providerErrorLogs = [], eventWrites = [];
           let offerData = {}, committedTimelineRevision;
-          let providerDocument = {}, allowRead = true, rejectStaleWrite = false, savedOfferStatus = 'draft', sellerExtras = {};
           let savedSignwellStatus = null, allowAuth = true;
-          const response = (data, ok=true) => ({ok,status:ok?200:403,
-            json:async()=>data,text:async()=>JSON.stringify(data),
+          let providerDocument = {}, providerDocumentFailure = null, providerDocumentRawText = null, providerPdfFailure = null,
+            allowRead = true, rejectStaleWrite = false, savedOfferStatus = 'draft', sellerExtras = {};
+          const response = (data, ok=true, status=ok?200:403, bodyText=null) => ({ok,status,
+            json:async()=>data,text:async()=>bodyText===null?JSON.stringify(data):bodyText,
             arrayBuffer:async()=>Buffer.from('%PDF-test')});
           const tables={offerId:'hof_offers',agreementId:'hof_standalone_agreements',
-            sellerDisclosureId:'hof_seller_disclosure_drafts'};
+            sellerDisclosureId:'hof_seller_disclosure_drafts',
+            customDocumentPackageId:'hof_custom_document_packages'};
           const fetch = async (url,options={}) => {
             if (url.includes('/auth/v1/user')) return response({id:'owner',email:'owner@example.com'}, allowAuth);
             if (url.startsWith('https://www.signwell.com/')) {
               providerCalls.push({url,options});
+              if (url.includes('/completed_pdf') && providerPdfFailure) {
+                return response(null,false,providerPdfFailure.status,providerPdfFailure.body);
+              }
+              if (!url.includes('/completed_pdf') && providerDocumentFailure) {
+                return response(null,false,providerDocumentFailure.status,providerDocumentFailure.body);
+              }
+              if (!url.includes('/completed_pdf') && providerDocumentRawText !== null) {
+                return response(null,true,200,providerDocumentRawText);
+              }
               return response(providerDocument);
             }
             const table=Object.values(tables).find(name=>url.includes('/'+name+'?'));
@@ -99,12 +110,12 @@ class SignwellStatusRuntimeTests(unittest.TestCase):
           };
           const context={module:{exports:{}},process:{env:{SUPABASE_URL:'https://database.example',
             SUPABASE_SERVICE_ROLE_KEY:'test-only',SIGNWELL_API_KEY:'test-only'}},
-            fetch,Buffer,require,console:{error(){}}};
+            fetch,Buffer,require,console:{error(...args){providerErrorLogs.push(args)}}};
           vm.runInNewContext(source,context);
           const run = async (kind,doc,action='refresh_status',extra={})=>{
-            providerDocument=doc; writes.length=0; providerCalls.length=0; eventWrites.length=0;
+            providerDocument=doc; writes.length=0; providerCalls.length=0; providerErrorLogs.length=0; eventWrites.length=0;
             const res={status(code){this.code=code;return this},json(body){this.body=body;return this},
-              headers:{},setHeader(name,value){this.headers[name]=value;},send(body){this.body=body;return this}};
+              headers:{},setHeader(name,value){this.headers[name]=value;return this},send(body){this.body=body;return this}};
             await context.module.exports({method:'POST',headers:{authorization:'Bearer test-token'},
               body:{[kind]:'packet',action,...extra}},res);
             assert.ok(providerCalls.every(call=>(call.options.method||'GET')==='GET'));
@@ -332,3 +343,71 @@ class SignwellStatusRuntimeTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+    def test_custom_package_status_refresh_is_owner_scoped_and_downloads_completed_pdf(self):
+        self.run_js('''
+          const res=await run('customDocumentPackageId',{status:'completed'});
+          assert.equal(res.code,200);
+          assert.equal(res.body.customDocumentPackageId,'packet');
+          assert.equal(res.body.documentId,null);
+          assert.equal(res.body.updatedOffer,null);
+          assert.ok(!JSON.stringify(res.body).includes('provider-doc'));
+          assert.equal(res.body.status,'Buyer Signatures Complete');
+          assert.equal(res.headers['Cache-Control'],'private, no-store');
+          assert.equal(writes[0].payload.status,'signed');
+          assert.equal(writes[0].payload.signwell_status,'Buyer Signatures Complete');
+          assert.equal(writes[0].payload.signed_at !== undefined,true);
+          assert.ok(writes[0].url.includes('/hof_custom_document_packages?'));
+          assert.ok(writes[0].url.includes('agent_user_id=eq.owner'));
+          assert.ok(writes[0].url.includes('updated_at=eq.2026-09-15T10%3A00%3A00Z'));
+          assert.ok(writes[0].url.includes('signwell_document_id=eq.provider-doc'));
+          const download=await run('customDocumentPackageId',{status:'completed'},'download_completed_pdf');
+          assert.equal(download.code,200);
+          assert.equal(download.body.toString(),'%PDF-test');
+          assert.equal(download.headers['Content-Disposition'],'attachment; filename="homeofferflow-completed-custom-document-package.pdf"');
+          assert.equal(writes.length,0);
+          allowRead=false;
+          const denied=await run('customDocumentPackageId',{status:'completed'});
+          assert.equal(denied.code,400);
+          assert.equal(providerCalls.length,0);
+          assert.equal(writes.length,0);
+          const invalidAction=await run('customDocumentPackageId',{status:'completed'},'send_again');
+          assert.equal(invalidAction.code,400);
+          assert.equal(providerCalls.length,0);
+          assert.equal(writes.length,0);
+        ''')
+
+
+
+    def test_provider_error_bodies_stay_private_for_status_and_pdf_failures(self):
+        self.run_js('''
+          const documentSecret='provider-document-secret-qa';
+          providerDocumentFailure={status:503,body:documentSecret};
+          let res=await run('offerId',{status:'sent'});
+          assert.equal(res.code,502);
+          assert.match(res.body.error,/couldn’t load the signature status/i);
+          assert.ok(!JSON.stringify(res.body).includes(documentSecret));
+          assert.ok(!JSON.stringify(providerErrorLogs).includes(documentSecret));
+          assert.equal(writes.length,0);
+
+          providerDocumentFailure=null;
+          providerDocumentRawText='provider-malformed-response-qa';
+          res=await run('offerId',{status:'sent'});
+          assert.equal(res.code,502);
+          assert.match(res.body.error,/unreadable status/i);
+          assert.ok(!JSON.stringify(res.body).includes(providerDocumentRawText));
+          assert.ok(!JSON.stringify(providerErrorLogs).includes(providerDocumentRawText));
+          assert.equal(writes.length,0);
+          providerDocumentRawText=null;
+
+          const pdfSecret='provider-pdf-secret-qa';
+          providerPdfFailure={status:503,body:pdfSecret};
+          res=await run('offerId',{status:'completed'},'download_completed_pdf');
+          assert.equal(res.code,502);
+          assert.match(res.body.error,/not ready to download/i);
+          assert.ok(!JSON.stringify(res.body).includes(pdfSecret));
+          assert.ok(!JSON.stringify(providerErrorLogs).includes(pdfSecret));
+          assert.equal(writes.length,0);
+          assert.equal(providerCalls.length,2);
+        ''')

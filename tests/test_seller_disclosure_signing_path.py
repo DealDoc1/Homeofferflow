@@ -34,7 +34,7 @@ class SellerDisclosureSigningPathTests(unittest.TestCase):
 
     def test_backend_requires_reviewed_draft_and_uses_packet_offset(self):
         source = (ROOT / "api" / "admin-dashboard.py").read_text(encoding="utf-8")
-        start = source.index("async def _send_seller_disclosure_for_signature")
+        start = source.index("async def _prepare_owned_seller_disclosure_signing")
         end = source.index("async def _render_representation_draft_preview", start)
         signing = source[start:end]
         self.assertIn("seller_review_attested=is.true", signing)

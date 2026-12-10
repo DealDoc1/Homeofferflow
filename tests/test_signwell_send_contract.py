@@ -15,7 +15,7 @@ SPEC = importlib.util.spec_from_file_location('admin_send_contract', ROOT / 'api
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 RECORD_ID = '11111111-1111-4111-8111-111111111111'
-USER = {'id': 'owner', 'email': 'agent@example.com'}
+USER = {'id': '22222222-2222-4222-8222-222222222222', 'email': 'agent@example.com'}
 
 
 class SignwellSendContractTests(unittest.TestCase):
@@ -37,6 +37,20 @@ class SignwellSendContractTests(unittest.TestCase):
         client = AsyncMock()
 
         async def post(url, *, json, **kwargs):
+            if url.endswith(('/rpc/hof_reserve_signing_sources', '/rpc/hof_reserve_document_signing_sources')):
+                self.assertEqual(json['p_agent_user_id'], USER['id'])
+                self.assertIsNone(json['p_package_id'])
+                if kind == 'disclosure':
+                    self.assertTrue(url.endswith('/rpc/hof_reserve_document_signing_sources'))
+                    self.assertEqual(json['p_agreements'], [])
+                    self.assertEqual(json['p_disclosures'], [{
+                        'id': RECORD_ID, 'updated_at': record['updated_at'],
+                        'review_content_revision': record['review_content_revision'],
+                        'review_render_revision': RENDER_REVISION,
+                    }])
+                else:
+                    self.assertEqual(json['p_sources'], [{'id': RECORD_ID, 'updated_at': record['updated_at']}])
+                return SimpleNamespace(status_code=200, json=lambda: True)
             if url.endswith('/send'):
                 calls.append('send')
                 # Explicit contract validation: the original implementation
@@ -68,7 +82,7 @@ class SignwellSendContractTests(unittest.TestCase):
         client.get.side_effect = get
         async def checkpoint(url, *, json, headers):
             self.assertIn('id=eq.' + RECORD_ID, url)
-            self.assertIn('agent_user_id=eq.owner', url)
+            self.assertIn('agent_user_id=eq.' + USER['id'], url)
             self.assertEqual(headers['Prefer'], 'return=representation')
             if 'agreement_data' in json or 'response_data' in json:
                 self.assertIn('updated_at=eq.', url)

@@ -11,7 +11,7 @@ from lib.txr_addenda_layout import SourceAnswers, draw_entries, mark_cell
 
 PAGE_WIDTH = 612
 PAGE_HEIGHT = 792
-RENDER_REVISION = 'txr-1948-2026-09-18-answer-continuation-v2'
+RENDER_REVISION = 'txr-1948-2026-11-04-reader-cache-v3'
 BUYER_SIGNATURE_BOXES = ((58, 764, 336, 26), (58, 852, 336, 26))
 ADDRESS_FIELD = 'Street Address and City'
 CHOICE_FIELDS = {
@@ -101,13 +101,18 @@ def _text_appearances(writer, answers):
             draw_text(canvas, value, x - left, y - bottom, size)
         canvas.showPage()
         canvas.save()
-        page = PdfReader(BytesIO(packet.getvalue())).pages[0]
+        appearance_reader = PdfReader(BytesIO(packet.getvalue()))
+        page = appearance_reader.pages[0]
         appearance = DecodedStreamObject()
         appearance.set_data(page.get_contents().get_data())
         appearance.update({NameObject('/Type'): NameObject('/XObject'),
                            NameObject('/Subtype'): NameObject('/Form'),
                            NameObject('/BBox'): RectangleObject((0, 0, width, height)),
                            NameObject('/Resources'): page['/Resources'].clone(writer)})
+        # pypdf 4.3.1 can retain an ID-only translation after this temporary
+        # reader is collected. Its resources are fully imported now; retire
+        # that translation before another appearance or exhibit can reuse it.
+        writer.reset_translation(appearance_reader)
         # PDF streams must be indirect objects. An inline stream may remain
         # extractable by pypdf while a real viewer silently displays it blank.
         widget[NameObject('/AP')] = DictionaryObject({NameObject('/N'): writer._add_object(appearance)})

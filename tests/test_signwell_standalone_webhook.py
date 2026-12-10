@@ -90,6 +90,24 @@ class StandaloneWebhookTests(unittest.TestCase):
         self.assertEqual(request["json"]["status"], "signed")
         self.assertIn("signed_at", request["json"])
 
+    def test_custom_package_webhook_tracks_sent_and_signed_status(self):
+        with patch.object(MODULE.httpx, "AsyncClient", return_value=_Client()):
+            asyncio.run(MODULE._update_custom_document_package(
+                "doc-package", "Partially Buyer Signed", "Partially Signed", {"event": "document_signed"}
+            ))
+        request = _Client.requests[-1]
+        self.assertIn("hof_custom_document_packages?", request["url"])
+        self.assertIn("signwell_document_id=eq.doc-package", request["url"])
+        self.assertEqual(request["json"]["status"], "sent")
+        self.assertIn("sent_at", request["json"])
+        self.assertNotIn("signed_at", request["json"])
+        with patch.object(MODULE.httpx, "AsyncClient", return_value=_Client()):
+            asyncio.run(MODULE._update_custom_document_package(
+                "doc-package", "Buyer Signed", "Buyer Signatures Complete", {"event": "document_completed"}
+            ))
+        self.assertEqual(_Client.requests[-1]["json"]["status"], "signed")
+        self.assertIn("signed_at", _Client.requests[-1]["json"])
+
     def test_event_hash_verification_accepts_only_provider_signed_payload(self):
         payload = {"event": {"type": "document_completed", "time": 1723712400}}
         signed_value = b"document_completed@1723712400"

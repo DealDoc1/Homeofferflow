@@ -20,13 +20,23 @@ class DeliveryFixture:
     def __init__(self, test, table):
         self.test = test
         self.table = table
-        self.field = 'agreement_data' if table == 'hof_standalone_agreements' else 'response_data'
+        self.field = ('agreement_data' if table == 'hof_standalone_agreements' else
+                      'signwell_delivery_journal' if table == 'hof_custom_document_packages' else 'response_data')
         self.row = {'id': '22222222-2222-4222-8222-222222222222', 'status': 'draft',
                     'updated_at': '2026-09-15T10:00:00+00:00', self.field: {'answer': 'yes'}}
+        if table == 'hof_seller_disclosure_drafts':
+            self.row.update(review_content_revision='44444444-4444-4444-8444-444444444444',
+                            seller_review_render_revision='fictional-reviewed-render-v1')
+        if table == 'hof_custom_document_packages':
+            self.row.update(version=4, content_fingerprint=None, signwell_status=None)
         self.payload = {'draft': True, 'apply_signing_order': False, 'metadata': {'record': self.row['id']},
                         'recipients': [{'id': '1', 'email': 'signer@example.com', 'name': 'Signer'}],
                         'fields': [[{'api_id': 'signature', 'recipient_id': '1'}]]}
         self.context = {'owner': USER['id'], 'record': self.row['id'], 'source_revision': 'v1'}
+        if table == 'hof_custom_document_packages':
+            self.context['signing_sources'] = [{'id': '33333333-3333-4333-8333-333333333333',
+                                                'updated_at': self.row['updated_at']}]
+        self.source_reservations = 0
         self.documents = {}
         self.creates = 0
         self.sends = 0
@@ -45,6 +55,11 @@ class DeliveryFixture:
         return self.response(self.documents[url.rsplit('/', 1)[-1]])
 
     async def post(self, url, *, json, **kwargs):
+        if url.endswith(('/rpc/hof_reserve_signing_sources', '/rpc/hof_reserve_document_signing_sources')):
+            self.source_reservations += 1
+            self.test.assertEqual(json['p_agent_user_id'], USER['id'])
+            self.test.assertEqual(json['p_package_id'], self.row['id'] if self.table == 'hof_custom_document_packages' else None)
+            return self.response(True)
         if not url.endswith('/send'):
             self.creates += 1
             doc_id = f'doc-{self.creates}'
@@ -55,7 +70,8 @@ class DeliveryFixture:
         doc_id = url.split('/')[-2]
         self.sends += 1
         self.test.assertEqual(self.row['signwell_document_id'], doc_id)
-        self.test.assertEqual(self.row[self.field][DELIVERY.JOURNAL_KEY]['phase'], 'sending')
+        journal = self.row[self.field] if self.field == 'signwell_delivery_journal' else self.row[self.field][DELIVERY.JOURNAL_KEY]
+        self.test.assertEqual(journal['phase'], 'sending')
         self.test.assertFalse(json['apply_signing_order'])
         if self.failure == 'rejected':
             return self.response({}, 402)
@@ -73,13 +89,19 @@ class DeliveryFixture:
         self.test.assertIn('/rest/v1/' + self.table, url)
         self.test.assertEqual(query['id'], ['eq.' + self.row['id']])
         self.test.assertEqual(query['agent_user_id'], ['eq.' + USER['id']])
-        self.test.assertEqual(query['status'], ['in.(draft,failed)'])
+        expected_statuses = 'draft,ready_for_review,failed' if self.table == 'hof_custom_document_packages' else 'draft,failed'
+        self.test.assertEqual(query['status'], [f'in.({expected_statuses})'])
         self.test.assertEqual(headers['Prefer'], 'return=representation')
         expected_id = 'eq.' + self.row['signwell_document_id'] if self.row.get('signwell_document_id') else 'is.null'
-        if query['signwell_document_id'] != [expected_id] or self.row['status'] not in {'draft', 'failed'}:
+        allowed_statuses = {'draft', 'failed', 'ready_for_review'} if self.table == 'hof_custom_document_packages' else {'draft', 'failed'}
+        if query['signwell_document_id'] != [expected_id] or self.row['status'] not in allowed_statuses:
             return self.response([])
         if self.field in json:
+            if self.table == 'hof_custom_document_packages':
+                self.test.assertEqual(query['version'], [f"eq.{self.row['version']}"])
             if self.reject_claim or query.get('updated_at') != ['eq.' + self.row['updated_at']]:
+                return self.response([])
+            if self.table == 'hof_custom_document_packages' and query.get('version') != [f"eq.{self.row['version']}"]:
                 return self.response([])
         elif self.fail_final_write:
             raise TimeoutError('database response lost')
@@ -99,7 +121,7 @@ class DeliveryFixture:
 
 class SignwellDeliveryAdapterTests(unittest.TestCase):
     def run_case(self, scenario):
-        for table in ('hof_standalone_agreements', 'hof_seller_disclosure_drafts'):
+        for table in ('hof_standalone_agreements', 'hof_seller_disclosure_drafts', 'hof_custom_document_packages'):
             with self.subTest(table=table):
                 fixture = DeliveryFixture(self, table)
                 with patch.object(MODULE.httpx, 'AsyncClient') as factory, \
@@ -127,6 +149,16 @@ class SignwellDeliveryAdapterTests(unittest.TestCase):
             self.assertEqual((f.creates, f.sends), (1, 2))
         self.run_case(scenario)
 
+    def test_ready_for_review_package_can_resume_its_saved_provider_request(self):
+        async def scenario(f):
+            if f.table != 'hof_custom_document_packages':
+                return
+            f.row['status'] = 'ready_for_review'
+            result = await f.deliver()
+            self.assertEqual(result['state'], 'sent')
+            self.assertEqual((f.creates, f.sends), (1, 1))
+        self.run_case(scenario)
+
     def test_timeout_after_acceptance_does_not_send_twice(self):
         async def scenario(f):
             f.failure = 'timeout_sent'
@@ -150,7 +182,8 @@ class SignwellDeliveryAdapterTests(unittest.TestCase):
             with self.assertRaises(DELIVERY.DeliveryPending): await f.deliver()
             with self.assertRaises(DELIVERY.DeliveryPending): await f.deliver()
             self.assertEqual((f.creates, f.sends), (1, 1))
-            f.row[f.field][DELIVERY.JOURNAL_KEY]['started_at'] -= 121
+            journal = f.row[f.field] if f.field == 'signwell_delivery_journal' else f.row[f.field][DELIVERY.JOURNAL_KEY]
+            journal['started_at'] -= 121
             f.failure = None
             await f.deliver()
             self.assertEqual((f.creates, f.sends), (1, 2))
@@ -189,4 +222,20 @@ class SignwellDeliveryAdapterTests(unittest.TestCase):
             f.context['source_revision'] = 'v2'
             with self.assertRaises(DELIVERY.DeliveryMismatch): await f.deliver()
             self.assertEqual((f.creates, f.sends), (1, 1))
+        self.run_case(scenario)
+
+    def test_changed_package_content_digest_cannot_resume_an_older_provider_document(self):
+        async def scenario(f):
+            if f.table != 'hof_custom_document_packages':
+                return
+            f.payload['metadata']['document_content_fingerprints'] = ['original-reviewed-content']
+            f.failure = 'rejected'
+            with self.assertRaises(DELIVERY.DeliveryUnsent):
+                await f.deliver()
+            creates, sends = f.creates, f.sends
+            f.payload['metadata']['document_content_fingerprints'] = ['changed-compensation-terms']
+            f.failure = None
+            with self.assertRaises(DELIVERY.DeliveryMismatch):
+                await f.deliver()
+            self.assertEqual((f.creates, f.sends), (creates, sends))
         self.run_case(scenario)

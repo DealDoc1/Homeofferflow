@@ -13,6 +13,8 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler
 import httpx
+from lib import custom_document_package
+from lib import agent_document_package
 from pypdf import PdfReader, PdfWriter
 from lib import agent_contract_timeline
 from lib import agent_subscription
@@ -180,7 +182,7 @@ TXR_RENDER_REVISIONS = {
     "TXR-1914": "txr-1914-2026-09-18-source-blanks-v2",
     "TXR-1917": "txr-1917-2026-09-18-source-blanks-v2",
     "TXR-1919": "txr-1919-2026-09-18-neutral-source-v3",
-    "TXR-1948": "txr-1948-2026-09-18-answer-continuation-v2",
+    "TXR-1948": "txr-1948-2026-11-04-reader-cache-v3",
     "TXR-1953": "txr-1953-2026-09-18-neutral-source-v4",
     "TXR-1954": "txr-1954-2026-09-18-neutral-source-v4",
     "TREC-62-0": "trec-62-0-2026-09-22-source-v1",
@@ -472,6 +474,718 @@ async def _get(path):
         if r.status_code >= 400:
             raise RuntimeError(f"Supabase {path} failed: {r.status_code} {r.text[:300]}")
         return r.json()
+
+
+async def _save_agent_document_package_draft(user, data):
+    """Create or update an owner-scoped package draft with optimistic locking."""
+    package = custom_document_package.validate_draft(
+        data.get("transaction"), data.get("documents"), data.get("clientInfo")
+    )
+    if "IABS" in package["selection"]["documents"]:
+        iabs = await _agent_iabs_profile_record(user)
+        package["clientInfo"]["profileDocuments"] = {
+            "IABS": {"id": iabs["id"], "updatedAt": iabs["updated_at"]}
+        }
+    package_id = str(data.get("packageId") or "").strip()
+    expected_version = data.get("version")
+    client_request_id = data.get("clientRequestId")
+    if package_id and client_request_id is not None:
+        raise ValueError("A package update cannot reuse a create request ID.")
+    if client_request_id is not None:
+        try:
+            client_request_id = str(uuid.UUID(str(client_request_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("Choose a valid package save attempt.")
+    record = {
+        "agent_user_id": user["id"],
+        "transaction_type": package["selection"]["transaction"],
+        "document_codes": package["selection"]["documents"],
+        "client_info": package["clientInfo"],
+        "catalog_version": custom_document_package.CATALOG_VERSION,
+        "status": "draft",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    async with httpx.AsyncClient(timeout=12) as client:
+        if not package_id:
+            if expected_version is not None:
+                raise ValueError("Start a new package draft before saving changes.")
+            record["client_request_id"] = client_request_id
+            response = await client.post(
+                f"{SUPABASE_URL}/rest/v1/hof_custom_document_packages",
+                headers={**_headers(), "Prefer": "return=representation"},
+                json=record,
+            )
+            if response.status_code == 409 and client_request_id:
+                request_path = (
+                    "hof_custom_document_packages?"
+                    f"agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+                    f"&client_request_id=eq.{urllib.parse.quote(client_request_id)}"
+                    "&select=id,transaction_type,document_codes,client_info,version,status,created_at,updated_at,sent_at,signwell_document_id,signwell_status"
+                    "&limit=1"
+                )
+                existing_response = await client.get(
+                    f"{SUPABASE_URL}/rest/v1/{request_path}", headers=_headers()
+                )
+                if existing_response.status_code != 200:
+                    raise RuntimeError("Could not confirm the saved package attempt.")
+                existing_rows = existing_response.json()
+                existing = existing_rows[0] if isinstance(existing_rows, list) and existing_rows else None
+                if not existing:
+                    raise RuntimeError("Could not confirm the saved package attempt.")
+                same_payload = (
+                    existing.get("transaction_type") == record["transaction_type"]
+                    and existing.get("document_codes") == record["document_codes"]
+                    and existing.get("client_info") == record["client_info"]
+                )
+                if not same_payload:
+                    raise PermissionError("This save attempt belongs to a different package. Reload it before continuing.")
+                delivery_tracked = bool(existing.get("signwell_document_id"))
+                return {
+                    "id": existing["id"], "transaction": existing["transaction_type"],
+                    "documents": existing["document_codes"], "clientInfo": existing["client_info"],
+                    "version": existing["version"], "status": existing["status"],
+                    "signwellStatus": existing.get("signwell_status"),
+                    "deliveryTracked": delivery_tracked,
+                    "createdAt": existing["created_at"], "updatedAt": existing["updated_at"],
+                    "saved": True, "sent": bool(existing.get("sent_at")),
+                }
+        else:
+            try:
+                normalized_id = str(uuid.UUID(package_id))
+            except (TypeError, ValueError, AttributeError):
+                raise ValueError("Choose a valid package draft.")
+            if type(expected_version) is not int or expected_version < 1:
+                raise ValueError("Reload this package draft before saving changes.")
+            record["version"] = expected_version + 1
+            response = await client.patch(
+                f"{SUPABASE_URL}/rest/v1/hof_custom_document_packages?"
+                f"id=eq.{urllib.parse.quote(normalized_id)}"
+                f"&agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+                f"&status=eq.draft&signwell_document_id=is.null&version=eq.{expected_version}",
+                headers={**_headers(), "Prefer": "return=representation"},
+                json=record,
+            )
+    if response.status_code not in {200, 201}:
+        raise RuntimeError("Could not save the custom document package draft.")
+    rows = response.json()
+    if not isinstance(rows, list) or not rows:
+        raise PermissionError("That package draft changed or is unavailable. Reload it before saving.")
+    row = rows[0]
+    delivery_tracked = bool(row.get("signwell_document_id"))
+    return {
+        "id": row["id"], "transaction": row["transaction_type"],
+        "documents": row["document_codes"], "clientInfo": row["client_info"],
+        "version": row["version"], "status": row["status"],
+        "signwellStatus": row.get("signwell_status"), "deliveryTracked": delivery_tracked,
+        "createdAt": row["created_at"], "updatedAt": row["updated_at"],
+        "saved": True, "sent": bool(row.get("sent_at")),
+    }
+
+
+async def _get_agent_document_package_draft(user, package_id):
+    try:
+        normalized_id = str(uuid.UUID(str(package_id or "")))
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError("Choose a valid package draft.")
+    rows = await _get(
+        "hof_custom_document_packages?"
+        f"id=eq.{urllib.parse.quote(normalized_id)}"
+        f"&agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+        "&select=id,transaction_type,document_codes,client_info,version,status,signwell_status,created_at,updated_at,sent_at,signwell_document_id"
+        "&limit=1"
+    )
+    if not rows:
+        raise PermissionError("That package draft is unavailable.")
+    row = rows[0]
+    return {
+        "id": row["id"], "transaction": row["transaction_type"],
+        "documents": row["document_codes"], "clientInfo": row["client_info"],
+        "version": row["version"], "status": row["status"],
+        "signwellStatus": row.get("signwell_status"),
+        "createdAt": row["created_at"], "updatedAt": row["updated_at"],
+        "saved": True, "sent": bool(row.get("sent_at")),
+        "deliveryTracked": bool(row.get("signwell_document_id")),
+    }
+
+
+async def _list_agent_document_package_drafts(user):
+    rows = await _get(
+        "hof_custom_document_packages?"
+        f"agent_user_id=eq.{urllib.parse.quote(str(user['id']))}"
+        "&select=id,transaction_type,document_codes,client_info,version,status,signwell_status,updated_at"
+        "&order=updated_at.desc&limit=25"
+    )
+    drafts = []
+    for row in rows:
+        client_info = row.get("client_info") if isinstance(row.get("client_info"), dict) else {}
+        parties = client_info.get("parties") if isinstance(client_info.get("parties"), list) else []
+        names = [party.get("name", "") for party in parties
+                 if isinstance(party, dict) and isinstance(party.get("name"), str)]
+        drafts.append({
+            "id": row["id"], "transaction": row["transaction_type"],
+            "documents": row["document_codes"], "clientNames": names,
+            "version": row["version"], "status": row["status"],
+            "signwellStatus": row.get("signwell_status"),
+            "updatedAt": row["updated_at"],
+        })
+    return drafts
+
+
+
+async def _list_agent_document_package_prepared_drafts(user, package_id=None, include_disclosures=False):
+    """List owned drafts with safe availability hints, not reservation identities.
+
+    The optional package context enables its own recovery. Availability is only
+    a picker hint: the send path must still reserve atomically after review.
+    """
+    if package_id is not None:
+        try:
+            package_id = str(uuid.UUID(str(package_id)))
+        except (TypeError, ValueError, AttributeError):
+            raise ValueError("Choose a valid custom package draft.") from None
+    codes = ",".join(sorted(TXR_SIGNING_FORM_CODES))
+    rows = await _get(
+        "hof_standalone_agreements?"
+        f"agent_user_id=eq.{urllib.parse.quote(str(user.get('id') or ''), safe='')}"
+        "&status=in.(draft,failed)&signwell_document_id=is.null"
+        f"&form_code=in.({urllib.parse.quote(codes, safe='-,')})"
+        "&select=id,form_code,client_names,status,updated_at,agreement_data"
+        "&order=updated_at.desc&limit=100"
+    )
+    if not isinstance(rows, list) or len(rows) > 100:
+        raise RuntimeError("Your saved forms could not be confirmed. Please try again.")
+    usable = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            identity = str(uuid.UUID(str(row.get("id") or "")))
+            document_codes = agent_document_package.prepared_document_codes(row)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        usable.append(({**row, "id": identity}, document_codes))
+    ids = [row["id"] for row, _ in usable]
+    if len(set(ids)) != len(ids):
+        raise RuntimeError("Your saved forms could not be confirmed. Please try again.")
+    reservations = {}
+    if ids:
+        try:
+            claimed = await _get(
+                "hof_signing_source_reservations?"
+                f"agent_user_id=eq.{urllib.parse.quote(str(user.get('id') or ''), safe='')}"
+                f"&agreement_id=in.({','.join(ids)})&select=agreement_id,package_id&limit=100"
+            )
+            if not isinstance(claimed, list) or len(claimed) > len(ids):
+                raise ValueError()
+            for claim in claimed:
+                if not isinstance(claim, dict) or claim.get("agreement_id") not in ids:
+                    raise ValueError()
+                identity = claim["agreement_id"]
+                if identity in reservations:
+                    raise ValueError()
+                target = claim.get("package_id")
+                if target is not None:
+                    target = str(uuid.UUID(str(target)))
+                reservations[identity] = ("this_package" if target is not None and target == package_id
+                                          else "other_request")
+        except Exception:
+            raise RuntimeError("Your saved forms' signing availability could not be confirmed. Please try again.") from None
+    result = [{
+        "id": row["id"], "formCode": row["form_code"], "documentCodes": document_codes,
+        "clientNames": list(row.get("client_names") or []),
+        "status": row["status"], "updatedAt": row.get("updated_at"),
+        "signingAvailability": reservations.get(row["id"], "available"),
+    } for row, document_codes in usable]
+    if include_disclosures:
+        result.extend(await _list_agent_document_package_disclosures(user, package_id))
+    return result
+
+
+
+async def _list_agent_document_package_disclosures(user, package_id):
+    """Bounded reviewed-source discovery; never return answers, proof or other request IDs."""
+    owner = urllib.parse.quote(str(user.get("id") or ""), safe="")
+    rows = await _get(
+        "hof_seller_disclosure_drafts?"
+        f"agent_user_id=eq.{owner}&status=eq.draft&seller_review_attested=is.true"
+        "&signwell_document_id=is.null&signature_offer_id=is.null"
+        "&select=id,agent_user_id,brokerage_id,status,updated_at,property_address,seller_names,buyer_names,"
+        "response_data,water_source_id,review_content_revision,seller_review_render_revision"
+        "&order=updated_at.desc&limit=100")
+    if not isinstance(rows, list) or len(rows) > 100:
+        raise RuntimeError("Your reviewed disclosures could not be confirmed. Please try again.")
+    from lib.seller_disclosure_explanations import RENDER_REVISION
+    usable = []
+    for row in rows:
+        if (not isinstance(row, dict) or row.get("agent_user_id") != user["id"]
+                or row.get("buyer_names") or row.get("status") != "draft"
+                or row.get("seller_review_render_revision") != RENDER_REVISION
+                or not isinstance(row.get("response_data"), dict)
+                or signwell_delivery.JOURNAL_KEY in row["response_data"]):
+            continue
+        try:
+            identity = str(uuid.UUID(str(row.get("id") or "")))
+        except (ValueError, TypeError, AttributeError):
+            continue
+        usable.append({**row, "id": identity})
+    ids = [row["id"] for row in usable]
+    if len(set(ids)) != len(ids):
+        raise RuntimeError("Your reviewed disclosures could not be confirmed. Please try again.")
+    if not ids:
+        return []
+    links = await _get(
+        "hof_seller_disclosure_review_links?"
+        f"agent_user_id=eq.{owner}&draft_id=in.({','.join(ids)})&revoked_at=is.null"
+        "&select=draft_id,agent_user_id,brokerage_id,seller_name,seller_index,seller_attested_at,"
+        "seller_attested_name,review_content_revision,review_render_revision,revoked_at&limit=1000")
+    if not isinstance(links, list) or len(links) >= 1000 or any(not isinstance(row, dict) for row in links):
+        raise RuntimeError("Your sellers' current reviews could not be confirmed. Please try again.")
+    claims = await _get(
+        "hof_disclosure_signing_reservations?"
+        f"agent_user_id=eq.{owner}&disclosure_id=in.({','.join(ids)})"
+        "&select=disclosure_id,package_id&limit=100")
+    reservations = {}
+    if not isinstance(claims, list) or len(claims) > len(ids):
+        raise RuntimeError("Your disclosures' signing availability could not be confirmed. Please try again.")
+    for claim in claims:
+        if (not isinstance(claim, dict) or claim.get("disclosure_id") not in ids
+                or claim["disclosure_id"] in reservations):
+            raise RuntimeError("Your disclosures' signing availability could not be confirmed. Please try again.")
+        target = claim.get("package_id")
+        try:
+            target = str(uuid.UUID(str(target))) if target is not None else None
+        except (TypeError, ValueError, AttributeError):
+            raise RuntimeError("Your disclosures' signing availability could not be confirmed. Please try again.") from None
+        reservations[claim["disclosure_id"]] = (
+            "this_package" if target is not None and target == package_id else "other_request")
+    result = []
+    from lib.seller_disclosure_package import document_codes
+    for row in usable:
+        matching_links = [link for link in links if link.get("draft_id") == row["id"]
+                          and link.get("agent_user_id") == row["agent_user_id"]
+                          and link.get("brokerage_id") == row["brokerage_id"]]
+        if not await _seller_reviews_complete_for_draft(row, review_links=matching_links):
+            continue
+        result.append({
+            "id": row["id"], "sourceKind": "seller_disclosure", "formCode": TREC_55_1_FORM_CODE,
+            "documentCodes": document_codes(row), "clientNames": row["seller_names"],
+            "propertyAddress": row.get("property_address"), "status": row["status"],
+            "updatedAt": row.get("updated_at"),
+            "signingAvailability": reservations.get(row["id"], "available"),
+        })
+    return result
+
+
+async def _load_agent_document_package_agreements(user, package_id, agreement_ids, disclosure_ids=None):
+    """Load owner-scoped package inputs and enforce package compatibility."""
+    try:
+        normalized_package_id = str(uuid.UUID(str(package_id or "")))
+    except (TypeError, ValueError, AttributeError):
+        raise ValueError("Choose a valid custom package draft.")
+    owner = urllib.parse.quote(str(user.get("id") or ""), safe="")
+    packages = await _get(
+        "hof_custom_document_packages?"
+        f"id=eq.{urllib.parse.quote(normalized_package_id, safe='-')}"
+        f"&agent_user_id=eq.{owner}&status=in.(draft,ready_for_review,failed)"
+        "&select=id,transaction_type,document_codes,client_info,status,version,updated_at,signwell_document_id,signwell_status,signwell_delivery_journal,sent_at,signed_at&limit=1"
+    )
+    if not packages:
+        raise PermissionError("That custom package draft is unavailable.")
+    package = packages[0]
+    if disclosure_ids is not None and not isinstance(disclosure_ids, list):
+        raise ValueError("Choose the saved seller disclosures for this package.")
+    disclosure_ids = ([] if disclosure_ids is None else
+                      agent_document_package.normalize_agreement_ids(disclosure_ids) if disclosure_ids else [])
+    if not isinstance(agreement_ids, list) or not isinstance(disclosure_ids, list):
+        raise ValueError("Choose the saved documents for this package.")
+    ids = agent_document_package.normalize_agreement_ids(agreement_ids) if agreement_ids else []
+    if not 1 <= len(ids) + len(disclosure_ids) <= 8 or len(disclosure_ids) > 1:
+        raise ValueError("Choose up to eight saved forms and one seller disclosure.")
+    id_filter = ",".join(urllib.parse.quote(item, safe="-") for item in ids)
+    rows = await _get(
+        "hof_standalone_agreements?"
+        f"id=in.({id_filter})&agent_user_id=eq.{owner}"
+        "&select=id,agent_user_id,brokerage_id,form_code,form_source_id,source_revision,client_names,agreement_data,status,signwell_document_id,updated_at"
+        "&limit=8"
+    ) if ids else []
+    ordered = agent_document_package.validate_draft_set(
+        rows, ids, sendable_form_codes=TXR_SIGNING_FORM_CODES,
+    ) if ids else []
+    if disclosure_ids:
+        client_info = package.get("client_info") or {}
+        names = [party.get("name") for party in client_info.get("parties", [])]
+        if package.get("transaction_type") != "seller":
+            raise ValueError("Choose a seller package for seller disclosures.")
+        from lib.seller_disclosure_package import validate_package_draft
+        disclosures = await _get(
+            "hof_seller_disclosure_drafts?"
+            f"id=eq.{disclosure_ids[0]}&agent_user_id=eq.{owner}"
+            "&status=eq.draft&seller_review_attested=is.true"
+            "&select=id,agent_user_id,brokerage_id,status,updated_at,property_address,seller_names,buyer_names,"
+            "response_data,water_rights_data,water_source_id,signwell_document_id,signature_offer_id,"
+            "review_content_revision,seller_review_render_revision&limit=1")
+        if not isinstance(disclosures, list) or len(disclosures) != 1:
+            raise PermissionError("That reviewed seller disclosure is unavailable.")
+        disclosure = disclosures[0]
+        if disclosure.get("id") != disclosure_ids[0] or disclosure.get("agent_user_id") != user["id"]:
+            raise PermissionError("That reviewed seller disclosure is unavailable.")
+        validate_package_draft(disclosure, names, client_info.get("propertyAddress"))
+        for row in ordered:
+            if row.get("form_code") in TXR_LISTING_FORM_CODES:
+                listing_address = (row.get("agreement_data") or {}).get("property_address")
+                if not listing_address:
+                    raise ValueError("Review the listing property before adding its disclosure.")
+                validate_package_draft(disclosure, names, listing_address)
+        from lib.seller_disclosure_explanations import RENDER_REVISION
+        if (disclosure.get("seller_review_render_revision") != RENDER_REVISION
+                or not await _seller_reviews_complete_for_draft(disclosure)):
+            raise PermissionError("Every seller must review the current disclosure before signing.")
+        if ordered and any(row.get("brokerage_id") != disclosure.get("brokerage_id") for row in ordered):
+            raise ValueError("Choose documents prepared for the same brokerage.")
+        ordered.append({**disclosure, "form_code": TREC_55_1_FORM_CODE,
+                        "client_names": disclosure["seller_names"], "_hof_source_kind": "seller_disclosure"})
+
+    agent_document_package.validate_package_completeness(
+        package.get("document_codes"),
+        [code for row in ordered for code in agent_document_package.prepared_document_codes(row)],
+    )
+    client_info = package.get("client_info") if isinstance(package.get("client_info"), dict) else {}
+    parties = client_info.get("parties") if isinstance(client_info.get("parties"), list) else []
+    package_names = [" ".join(str(party.get("name") or "").split()) for party in parties if isinstance(party, dict)]
+    if not package_names or any((row.get("client_names") or []) != package_names for row in ordered):
+        raise ValueError("The prepared documents must use the clients saved in this package draft.")
+    return normalized_package_id, package, ordered
+
+
+async def _validate_agent_document_package_agreements(user, package_id, agreement_ids, disclosure_ids=None):
+    """Check saved selections and client identity before package composition."""
+    normalized_package_id, _, ordered = await _load_agent_document_package_agreements(
+        user, package_id, agreement_ids, **({"disclosure_ids": disclosure_ids} if disclosure_ids is not None else {})
+    )
+    return {
+        "packageId": normalized_package_id,
+        "agreements": [
+            {
+                "id": row["id"], "formCode": row["form_code"],
+                "clientNames": list(row.get("client_names") or []), "status": row["status"],
+                **({"sourceKind": "seller_disclosure"} if row.get("_hof_source_kind") else {}),
+            }
+            for row in ordered
+        ],
+        "compatible": True,
+        "combinedSigningAvailable": bool(TXR_SIGNING_ENABLED and SIGNWELL_ENABLED and SIGNWELL_API_KEY),
+        "sent": False,
+    }
+
+
+
+async def _append_representation_package(user, agreement, primary_pdf, brokerage, *, fingerprint_context=None, for_signing=False):
+    """Append only the selected, approved notice and/or the agent's saved IABS."""
+    data = agreement.get("agreement_data") or {}
+    package = data.get("document_package")
+    documents = package.get("documents") if isinstance(package, dict) else None
+    include_iabs = isinstance(package, dict) and package.get("include_agent_iabs") is True
+    if not documents and not include_iabs:
+        return primary_pdf
+    form_code = agreement.get("form_code")
+    if (form_code not in {TXR_1501_FORM_CODE, TXR_1506_FORM_CODE, TXR_1507_FORM_CODE, TXR_1508_FORM_CODE}
+            or not isinstance(documents, list) or len(documents) > 1):
+        raise ValueError("This representation document package is not available.")
+    if form_code == TXR_1506_FORM_CODE and documents:
+        raise ValueError("This standalone package can include only your saved IABS.")
+    if documents and (not isinstance(documents[0], dict) or documents[0].get("form_code") != TXR_1506_FORM_CODE):
+        raise ValueError("This related representation document is not available.")
+    related_pdf = related_fields = None
+    item = documents[0] if documents else None
+    if item:
+        sources = await _get(
+            "hof_brokerage_form_sources?"
+            f"id=eq.{urllib.parse.quote(str(item.get('form_source_id') or ''))}"
+            f"&form_code=eq.{TXR_1506_FORM_CODE}&status=eq.approved&authorization_attested=is.true"
+            "&select=id,source_revision,storage_bucket,storage_path,original_filename&limit=1"
+        )
+        if not sources or sources[0].get("source_revision") != item.get("source_revision"):
+            raise ValueError("The selected TXR-1506 source changed. Reopen the draft and review it again.")
+        source = sources[0]
+        async with httpx.AsyncClient(timeout=20) as client:
+            response = await client.get(
+                f"{SUPABASE_URL}/storage/v1/object/"
+                f"{urllib.parse.quote(str(source['storage_bucket']), safe='')}/"
+                f"{urllib.parse.quote(str(source['storage_path']), safe='/')}",
+                headers=_headers(),
+            )
+        if response.status_code != 200 or not response.content.startswith(b"%PDF"):
+            raise RuntimeError("The approved TXR-1506 source could not be loaded.")
+        from lib.txr_1506 import render_txr_1506, build_signwell_fields_txr1506
+        clients = agreement.get("client_names") or []
+        notice_data = {key: item[key] for key in (
+            "consumer_role", "additional_notice", "notice_acknowledgment", "signer_plan")}
+        notice_data["client_names"] = clients
+        notice_data["_for_signing"] = bool(for_signing)
+        related_pdf = render_txr_1506(response.content, notice_data, brokerage)
+        from io import BytesIO
+        from pypdf import PdfReader
+        related_fields = build_signwell_fields_txr1506(notice_data, client_count=len(clients),
+            page_count=len(PdfReader(BytesIO(related_pdf)).pages))
+        related_source_sha256 = hashlib.sha256(response.content).hexdigest()
+    else:
+        related_source_sha256 = None
+    information_documents = []
+    if include_iabs:
+        iabs = await _agent_iabs_profile_record(
+            user, expected_id=package.get("iabs_profile_document_id"),
+            expected_updated_at=package.get("iabs_profile_updated_at"))
+        async with httpx.AsyncClient(timeout=20) as client:
+            iabs_response = await client.get(
+                f"{SUPABASE_URL}/storage/v1/object/agent-documents/{urllib.parse.quote(str(user['id']), safe='')}/iabs.pdf",
+                headers=_headers(),
+            )
+        if (iabs_response.status_code != 200 or not iabs_response.content.startswith(b"%PDF")
+                or len(iabs_response.content) != iabs["byte_size"]):
+            raise RuntimeError("Your saved IABS could not be loaded. Open My IABS and try again.")
+        await _agent_iabs_profile_record(
+            user, expected_id=package.get("iabs_profile_document_id"),
+            expected_updated_at=package.get("iabs_profile_updated_at"))
+        information_documents.append(("IABS", iabs_response.content))
+        iabs_sha256 = hashlib.sha256(iabs_response.content).hexdigest()
+    else:
+        iabs_sha256 = None
+    from lib.representation_package import compose_representation_package
+    clients = agreement.get("client_names") or []
+    count = len(clients)
+    signer_ids = [str(index) for index in range(1, count + 1)]
+    signer_ids.append("associate" if data.get("signer_plan") in {
+        "clients_and_associate", "consumers_and_associate", "associate_and_clients"
+    } else "broker")
+    primary_fields = _txr_signwell_fields(form_code,
+        {"client_names": clients, **data}, count,
+        rendered_pdf=primary_pdf)
+    combined = compose_representation_package(primary_pdf, primary_fields, related_pdf,
+        related_fields, recipients=signer_ids, information_documents=information_documents)
+    if fingerprint_context is not None:
+        fingerprint_context["representation_package"] = {
+            **combined.manifest,
+            **({"related_source_sha256": related_source_sha256} if related_source_sha256 else {}),
+            **({"iabs_sha256": iabs_sha256} if iabs_sha256 else {}),
+        }
+    # The send path rebuilds its signer fields from the returned combined PDF.
+    agreement.setdefault("_hof_combined_signwell_fields", combined.fields)
+    return combined.pdf
+
+
+async def _prepare_agent_document_package_signing(user, package_id, agreement_ids, disclosure_ids=None):
+    """Revalidate and build a multi-file package payload without provider calls."""
+    normalized_package_id, package, agreements = await _load_agent_document_package_agreements(
+        user, package_id, agreement_ids, **({"disclosure_ids": disclosure_ids} if disclosure_ids is not None else {})
+    )
+    client_info = package.get("client_info") or {}
+    parties = client_info.get("parties") or []
+    client_emails = [str(party.get("email") or "").strip() for party in parties]
+    client_names = [str(party.get("name") or "").strip() for party in parties]
+    if (len(client_emails) != len(client_names) or not client_emails
+            or any(not _valid_email(email) for email in client_emails)):
+        raise ValueError("Review the saved client name and email details before preparing this package.")
+
+    documents = []
+    recipient_groups = []
+    content_fingerprints = []
+    for agreement in agreements:
+        if agreement.get("_hof_source_kind") == "seller_disclosure":
+            plan = await _prepare_owned_seller_disclosure_package_document(
+                user, agreement["id"], client_names, client_emails, client_info.get("propertyAddress"))
+            agreement["_hof_disclosure_source_reference"] = {
+                key: value for key, value in plan["source_reference"].items() if key != "kind"}
+            documents.append({"form_code": TREC_55_1_FORM_CODE,
+                              "source_revision": agreement.get("review_content_revision"),
+                              "pdf_bytes": plan["pdf_bytes"], "fields": plan["fields"]})
+            recipient_groups.append(plan["recipients"])
+            content_fingerprints.append(plan["content_fingerprint"])
+            continue
+        form_code = str(agreement.get("form_code") or "")
+        if form_code in TXR_LISTING_FORM_CODES:
+            validator = _txr1101_stored_answers if form_code == TXR_1101_FORM_CODE else _txr1102_stored_answers
+            answers = validator(agreement.get("agreement_data") or {}, agreement.get("client_names") or [])
+            if form_code == TXR_1101_FORM_CODE and answers.get("foreign_person") == "unanswered":
+                raise ValueError("Complete the seller’s foreign-person answer in the listing before reviewing this package.")
+        professional_context = {}
+        recipients = await _standalone_signing_recipients(
+            user, agreement, client_emails, professional_context=professional_context)
+        render_context = {}
+        rendered = await _render_owned_representation_agreement(
+            user, agreement, for_signing=True, fingerprint_context=render_context,
+            professional_context=professional_context or None, include_package=True
+        )
+        fields = (render_context.get("listing_packet_fields") if form_code in TXR_LISTING_FORM_CODES
+                  else agreement.pop("_hof_combined_signwell_fields", None))
+        if form_code in TXR_LISTING_FORM_CODES and fields is None:
+            raise ValueError("The listing packet could not be confirmed. Reopen its review before sending.")
+        if form_code in TXR_LISTING_FORM_CODES:
+            manifest = render_context["listing_packet"]
+            agreement["_hof_package_listing_review"] = {
+                "included": [row["label"] for row in manifest["included"]],
+                "pending": [row["label"] for row in manifest["pending"]],
+                "otherDocuments": manifest.get("other_documents") or "",
+                "remainingActions": list(dict.fromkeys(action for row in manifest["included"]
+                                                      for action in row.get("remaining_actions", []))),
+            }
+            if any(row.get("code") == "C" for row in manifest["included"]):
+                agreement["_hof_package_listing_review"]["remainingActions"].append(
+                    "Lead pamphlet and report delivery remain separate from this signing packet.")
+            agreement["_hof_package_listing_manifest"] = manifest
+            if any(row.get("_hof_source_kind") == "seller_disclosure" for row in agreements):
+                resolved = [row["label"] for row in manifest["pending"] if row.get("code") == "B"]
+                if resolved:
+                    review = agreement["_hof_package_listing_review"]
+                    review["pending"] = [row["label"] for row in manifest["pending"] if row.get("code") != "B"]
+                    review["included"].extend(label + " (separate file in this package)" for label in resolved)
+        if fields is None:
+            fields = _txr_signwell_fields(
+                form_code,
+                {"client_names": agreement.get("client_names") or [], **(agreement.get("agreement_data") or {})},
+                len(agreement.get("client_names") or []),
+                rendered_pdf=rendered,
+            )
+        documents.append({
+            "form_code": form_code,
+            "source_revision": agreement.get("source_revision"),
+            "pdf_bytes": rendered,
+            "fields": fields[0] if isinstance(fields, list) and len(fields) == 1 else None,
+            **({"checkbox_groups": render_context.get("listing_packet_checkbox_groups", []),
+                "conditional_rules": render_context.get("listing_packet_conditional_rules", [])}
+               if form_code in TXR_LISTING_FORM_CODES else {}),
+        })
+        recipient_groups.append(recipients)
+        content_fingerprints.append(agent_document_package.document_content_fingerprint(agreement, render_context))
+
+    selected_codes = set(package.get("document_codes") or [])
+    information_document_codes = []
+    information_document_hashes = {}
+    if "IABS" in selected_codes:
+        client_info = package.get("client_info") if isinstance(package.get("client_info"), dict) else {}
+        profile_documents = client_info.get("profileDocuments") if isinstance(client_info.get("profileDocuments"), dict) else {}
+        iabs_snapshot = profile_documents.get("IABS") if isinstance(profile_documents.get("IABS"), dict) else {}
+        if not iabs_snapshot.get("id") or not iabs_snapshot.get("updatedAt"):
+            raise ValueError("The saved IABS selection is incomplete. Edit the package and save it again.")
+        bundled_iabs = [row for row in agreements if "IABS" in agent_document_package.prepared_document_codes(row)]
+        if bundled_iabs and bundled_iabs[0].get("form_code") in TXR_LISTING_FORM_CODES:
+            iabs_pdf, _ = await _agent_iabs_profile_pdf(
+                user, expected_id=iabs_snapshot["id"], expected_updated_at=iabs_snapshot["updatedAt"])
+            iabs_hash = hashlib.sha256(iabs_pdf).hexdigest()
+            included = (bundled_iabs[0].get("_hof_package_listing_manifest") or {}).get("included", [])
+            if not any(row.get("code") == "A" and row.get("content_fingerprint") == iabs_hash for row in included):
+                raise ValueError("The listing’s IABS differs from this package. Review the saved IABS and listing again.")
+            information_document_hashes["IABS"] = iabs_hash
+        elif bundled_iabs:
+            saved = bundled_iabs[0]["agreement_data"]["document_package"]
+            if (saved.get("iabs_profile_document_id") != iabs_snapshot["id"]
+                    or saved.get("iabs_profile_updated_at") != iabs_snapshot["updatedAt"]):
+                raise ValueError("The saved form and package use different IABS versions. Review the IABS selection again.")
+            # Its renderer already loaded/rechecked the owner-scoped PDF. Do not append twice.
+        else:
+            iabs_pdf, _ = await _agent_iabs_profile_pdf(
+                user, expected_id=iabs_snapshot.get("id"), expected_updated_at=iabs_snapshot.get("updatedAt"),
+            )
+            information_document_hashes["IABS"] = hashlib.sha256(iabs_pdf).hexdigest()
+            from lib.representation_package import compose_representation_package
+            first_document = documents[0]
+            recipients = [str(item.get("id") or "") for item in recipient_groups[0]]
+            composed = compose_representation_package(
+                first_document["pdf_bytes"], [first_document["fields"]],
+                recipients=recipients, information_documents=[("IABS", iabs_pdf)],
+            )
+            first_document["pdf_bytes"] = composed.pdf
+            first_document["fields"] = composed.fields[0]
+        information_document_codes.append("IABS")
+
+    payload = agent_document_package.build_multifile_envelope(
+        documents, recipient_groups, package_id=normalized_package_id,
+        test_mode=SIGNWELL_TEST_MODE,
+    )
+    payload["metadata"]["document_content_fingerprints"] = content_fingerprints
+    payload["metadata"]["information_document_hashes"] = information_document_hashes
+    payload["metadata"]["information_document_codes"] = information_document_codes
+    payload["metadata"]["document_codes"] = list(dict.fromkeys(
+        [code for row in agreements for code in agent_document_package.prepared_document_codes(row)]
+        + information_document_codes
+    ))
+    return normalized_package_id, package, agreements, payload
+
+
+def _agent_document_package_signing_context(user, package_id, package, agreements, payload):
+    """Use the same stable identity for preview confirmation and delivery retries."""
+    document_codes = list(payload.get("metadata", {}).get("document_codes")
+                          or payload.get("metadata", {}).get("form_codes") or [])
+    information_document_codes = list(payload.get("metadata", {}).get("information_document_codes") or [])
+    document_codes.extend(code for code in information_document_codes if code not in document_codes)
+    source_revisions = [str(row.get("source_revision") or "") for row in agreements]
+    return {
+        "owner_id": str(user["id"]), "package_id": package_id,
+        "transaction_type": package.get("transaction_type"),
+        "document_codes": document_codes, "source_revisions": source_revisions,
+        "information_document_codes": information_document_codes,
+        "client_info": package.get("client_info") or {},
+        "signing_sources": [{"id": row["id"], "updated_at": row.get("updated_at")} for row in agreements
+                            if row.get("_hof_source_kind") != "seller_disclosure"],
+        **({"disclosure_signing_sources": [row["_hof_disclosure_source_reference"] for row in agreements
+                                          if row.get("_hof_source_kind") == "seller_disclosure"]}
+           if any(row.get("_hof_source_kind") == "seller_disclosure" for row in agreements) else {}),
+    }
+
+
+async def _preview_agent_document_package_signing(user, package_id, agreement_ids, disclosure_ids=None):
+    """Render and review current approved-source forms without provider calls."""
+    normalized_package_id, package, agreements, payload = await _prepare_agent_document_package_signing(
+        user, package_id, agreement_ids, **({"disclosure_ids": disclosure_ids} if disclosure_ids is not None else {})
+    )
+    return {
+        "packageId": normalized_package_id,
+        "packageFingerprint": signwell_delivery.request_fingerprint(payload,
+            _agent_document_package_signing_context(user, normalized_package_id, package, agreements, payload)),
+        "documents": [
+            {"formCode": code, "fileName": item["name"], "fieldCount": len(fields),
+             "documentCodes": agent_document_package.prepared_document_codes(agreement),
+             **({"listingPacket": agreement["_hof_package_listing_review"]}
+                if agreement.get("_hof_package_listing_review") else {})}
+            for code, item, fields, agreement in zip(payload["metadata"]["form_codes"], payload["files"], payload["fields"], agreements)
+        ],
+        "informationDocuments": payload["metadata"].get("information_document_codes", []),
+        "recipients": payload["recipients"],
+        "combinedSigningAvailable": bool(TXR_SIGNING_ENABLED and SIGNWELL_ENABLED and SIGNWELL_API_KEY),
+        "sent": False,
+        "providerRequestCreated": False,
+    }
+
+
+
+async def _send_agent_document_package(user, package_id, agreement_ids, confirmed_fingerprint=None, disclosure_ids=None):
+    """Send one verified multi-file request through the durable SignWell journal."""
+    if not TXR_SIGNING_ENABLED:
+        raise PermissionError("Signature sending is not available right now. Your package remains saved for review.")
+    if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
+        raise RuntimeError("The signing service is temporarily unavailable. Your package remains saved for review.")
+    if not isinstance(confirmed_fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", confirmed_fingerprint):
+        raise ValueError("Review the current package and signer details before sending.")
+    package_id, package, agreements, payload = await _prepare_agent_document_package_signing(
+        user, package_id, agreement_ids, **({"disclosure_ids": disclosure_ids} if disclosure_ids is not None else {})
+    )
+    if package.get("status") not in {"draft", "ready_for_review", "failed"}:
+        raise PermissionError("This package has already been sent. Refresh its signature status to continue.")
+    context = _agent_document_package_signing_context(user, package_id, package, agreements, payload)
+    current_fingerprint = signwell_delivery.request_fingerprint(payload, context)
+    if not secrets.compare_digest(current_fingerprint, confirmed_fingerprint):
+        raise PermissionError("This package changed after review. Review the current documents and signers again before sending.")
+    delivery = await _deliver_tracked_signwell_request(
+        user, "hof_custom_document_packages", package, "signwell_delivery_journal", {}, payload, context,
+    )
+    document = delivery.get("document") if isinstance(delivery, dict) else {}
+    return {
+        "packageId": package_id, "status": delivery["state"],
+        "signwellStatus": str(document.get("status") or "")[:80],
+        "message": delivery["message"], "recovered": delivery["recovered"],
+        "recipientCount": len(payload.get("recipients") or []),
+        "testMode": SIGNWELL_TEST_MODE,
+    }
+
 
 
 async def _save_agent_contract_timeline(user, data):
@@ -5582,20 +6296,22 @@ async def _seller_review_payload(session_token):
     }
 
 
-async def _seller_reviews_complete_for_draft(draft):
+async def _seller_reviews_complete_for_draft(draft, *, review_links=None):
     """Revalidate durable per-seller evidence, never trust a cached boolean."""
     from lib.seller_disclosure_explanations import RENDER_REVISION
     seller_names = draft.get("seller_names") or []
     if not seller_names or not draft.get("review_content_revision"):
         return False
-    links = await _get(
-        "hof_seller_disclosure_review_links?"
-        f"draft_id=eq.{urllib.parse.quote(str(draft['id']))}"
-        f"&brokerage_id=eq.{urllib.parse.quote(str(draft['brokerage_id']))}"
-        f"&agent_user_id=eq.{urllib.parse.quote(str(draft['agent_user_id']))}"
-        f"&review_content_revision=eq.{urllib.parse.quote(str(draft['review_content_revision']))}"
-        "&revoked_at=is.null&select=seller_name,seller_index,seller_attested_at,seller_attested_name,review_content_revision,review_render_revision,revoked_at"
-    )
+    links = review_links
+    if links is None:
+        links = await _get(
+            "hof_seller_disclosure_review_links?"
+            f"draft_id=eq.{urllib.parse.quote(str(draft['id']))}"
+            f"&brokerage_id=eq.{urllib.parse.quote(str(draft['brokerage_id']))}"
+            f"&agent_user_id=eq.{urllib.parse.quote(str(draft['agent_user_id']))}"
+            f"&review_content_revision=eq.{urllib.parse.quote(str(draft['review_content_revision']))}"
+            "&revoked_at=is.null&select=seller_name,seller_index,seller_attested_at,seller_attested_name,review_content_revision,review_render_revision,revoked_at"
+        )
     for index, expected_name in enumerate(seller_names, start=1):
         if not any(
             link for link in links
@@ -5893,13 +6609,10 @@ def _seller_disclosure_signing_recipients(draft, signer_emails):
     ]
 
 
-async def _send_seller_disclosure_for_signature(user, data):
-    """Send one reviewed, agent-owned seller disclosure package through SignWell."""
-    if not TXR_SIGNING_ENABLED:
-        raise PermissionError("Texas form signing is not configured for this environment.")
-    if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
-        raise RuntimeError("SignWell signing is not configured for this environment.")
-    draft_id = str(data.get("draftId") or "").strip()
+async def _prepare_owned_seller_disclosure_signing(user, draft_id, signer_emails, *,
+                                                     package_sellers=None, package_property_address=None):
+    """Reconstruct the same reviewed disclosure plan for signing or composition."""
+    draft_id = str(draft_id or "").strip()
     try:
         draft_uuid = str(uuid.UUID(draft_id))
     except (TypeError, ValueError, AttributeError):
@@ -5910,18 +6623,24 @@ async def _send_seller_disclosure_for_signature(user, data):
         f"&agent_user_id=eq.{urllib.parse.quote(user['id'])}"
         "&status=eq.draft"
         "&seller_review_attested=is.true"
-        "&select=id,brokerage_id,agent_user_id,property_address,seller_names,buyer_names,water_source_id,disclosure_source_revision,water_source_revision,disclosure_source_id,response_data,water_rights_data,signwell_document_id,signwell_status,updated_at,sent_at,review_content_revision,seller_review_render_revision"
+        "&select=id,status,brokerage_id,agent_user_id,property_address,seller_names,buyer_names,water_source_id,disclosure_source_revision,water_source_revision,disclosure_source_id,response_data,water_rights_data,signwell_document_id,signwell_status,updated_at,sent_at,review_content_revision,seller_review_render_revision"
         "&limit=1"
     )
-    if not drafts:
+    if not isinstance(drafts, list) or len(drafts) != 1 or not isinstance(drafts[0], dict):
         raise PermissionError("That seller disclosure is unavailable, has already been sent, or still needs seller review.")
     draft = drafts[0]
+    if (draft.get("id") != draft_uuid
+            or draft.get("agent_user_id") != user["id"]):
+        raise PermissionError("That seller disclosure is unavailable.")
+    if package_sellers is not None:
+        from lib.seller_disclosure_package import validate_package_draft
+        validate_package_draft(draft, package_sellers, package_property_address)
     if draft.get("signwell_document_id") and not _tracked_signature_journal(draft, "response_data"):
         raise PermissionError("This signature request already exists. Refresh its status before sending again.")
     from lib.seller_disclosure_explanations import RENDER_REVISION
     if draft.get("seller_review_render_revision") != RENDER_REVISION or not await _seller_reviews_complete_for_draft(draft):
         raise PermissionError("Every seller must review the current disclosure before signing.")
-    recipients = _seller_disclosure_signing_recipients(draft, data.get("signerEmails"))
+    recipients = _seller_disclosure_signing_recipients(draft, signer_emails)
     render_context, layout_context = {}, {}
     rendered = await _render_seller_disclosure_draft_preview(
         user, draft_uuid, fingerprint_context=render_context, layout_context=layout_context,
@@ -5937,6 +6656,44 @@ async def _send_seller_disclosure_for_signature(user, data):
     if draft.get("water_source_id"):
         fields.extend(build_signwell_fields(TREC_61_0_FORM_CODE, signing_data, page_offset=4)[0])
     fields.extend(continuation_fields(signing_data, layout_context.get("continuation_pages", [])))
+    return {"draft": draft, "recipients": recipients, "pdf_bytes": rendered,
+            "fields": fields, "signing_data": signing_data,
+            "render_context": render_context, "layout_context": layout_context}
+
+
+async def _prepare_owned_seller_disclosure_package_document(user, draft_id, client_names,
+                                                            client_emails, property_address=None):
+    """Prepare a seller-only component; never create, send or reserve a request."""
+    if not isinstance(client_names, list) or not 1 <= len(client_names) <= 2:
+        raise ValueError("Please provide one or two seller names.")
+    plan = await _prepare_owned_seller_disclosure_signing(
+        user, draft_id, client_emails, package_sellers=client_names,
+        package_property_address=property_address)
+    from lib.seller_disclosure_package import content_fingerprint, document_codes
+    draft = plan["draft"]
+    return {
+        **plan, "form_code": TREC_55_1_FORM_CODE,
+        "document_codes": document_codes(draft),
+        "content_fingerprint": content_fingerprint(draft, plan["render_context"], plan["fields"]),
+        "source_reference": {"kind": "seller_disclosure", "id": draft["id"],
+                             "updated_at": draft["updated_at"],
+                             "review_content_revision": draft["review_content_revision"],
+                             "review_render_revision": draft["seller_review_render_revision"]},
+    }
+
+
+async def _send_seller_disclosure_for_signature(user, data):
+    """Send one reviewed, agent-owned seller disclosure package through SignWell."""
+    if not TXR_SIGNING_ENABLED:
+        raise PermissionError("Texas form signing is not configured for this environment.")
+    if not SIGNWELL_ENABLED or not SIGNWELL_API_KEY:
+        raise RuntimeError("SignWell signing is not configured for this environment.")
+    plan = await _prepare_owned_seller_disclosure_signing(
+        user, data.get("draftId"), data.get("signerEmails"))
+    draft = plan["draft"]
+    draft_uuid = draft["id"]
+    recipients, rendered, fields = plan["recipients"], plan["pdf_bytes"], plan["fields"]
+    signing_data, render_context = plan["signing_data"], plan["render_context"]
     payload = {
         "test_mode": SIGNWELL_TEST_MODE,
         # Keep this private until SignWell confirms it retained the exact
@@ -6239,7 +6996,7 @@ def _listing_packet_confirmation(user, agreement, context):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
 
 
-async def _render_owned_representation_agreement(user, agreement, *, for_signing=False, fingerprint_context=None, professional_context=None):
+async def _render_owned_representation_agreement(user, agreement, *, for_signing=False, fingerprint_context=None, professional_context=None, include_package=False):
     """Render one server-loaded, owner-scoped draft snapshot.
 
     Only the preview and send handlers call this helper, after their ownership
@@ -6332,16 +7089,36 @@ async def _render_owned_representation_agreement(user, agreement, *, for_signing
         return packet.pdf
     if agreement.get("form_code") == TXR_1507_FORM_CODE:
         from lib.txr_1507 import render_txr_1507
-        return render_txr_1507(response.content, render_data, brokerage, profile)
+        rendered = render_txr_1507(response.content, render_data, brokerage, profile)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1501_FORM_CODE:
         from lib.txr_1501 import render_txr_1501
-        return render_txr_1501(response.content, render_data, brokerage, profile)
+        rendered = render_txr_1501(response.content, render_data, brokerage, profile)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1508_FORM_CODE:
         from lib.txr_1508 import render_txr_1508
-        return render_txr_1508(response.content, render_data, brokerage, profile)
+        rendered = render_txr_1508(response.content, render_data, brokerage, profile)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1506_FORM_CODE:
         from lib.txr_1506 import render_txr_1506
-        return render_txr_1506(response.content, render_data, brokerage)
+        rendered = render_txr_1506(response.content, render_data, brokerage)
+        if include_package:
+            return await _append_representation_package(
+                user, agreement, rendered, brokerage, fingerprint_context=fingerprint_context,
+                for_signing=for_signing)
+        return rendered
     if agreement.get("form_code") == TXR_1905_FORM_CODE:
         from lib.txr_1905 import render_txr_1905
         return render_txr_1905(response.content, render_data)
@@ -6653,13 +7430,87 @@ def _signwell_send_options(payload):
 
 
 def _tracked_signature_journal(record, data_field="agreement_data"):
-    value = (record.get(data_field) or {}).get(signwell_delivery.JOURNAL_KEY)
+    value = record.get(data_field) if data_field == "signwell_delivery_journal" else (record.get(data_field) or {}).get(signwell_delivery.JOURNAL_KEY)
     return value if isinstance(value, dict) and value.get("version") == 1 else None
+
+
+async def _reserve_owned_signing_sources(user, table, record, context):
+    """Reserve saved forms atomically before any provider creation or recovery."""
+    disclosures = []
+    if table == "hof_standalone_agreements":
+        sources = [{"id": record.get("id"), "updated_at": record.get("updated_at")}]
+        package_id = None
+    elif table == "hof_seller_disclosure_drafts":
+        sources = []
+        disclosures = [{"id": record.get("id"), "updated_at": record.get("updated_at"),
+                        "review_content_revision": record.get("review_content_revision"),
+                        "review_render_revision": record.get("seller_review_render_revision")}]
+        package_id = None
+    elif table == "hof_custom_document_packages":
+        sources = context.get("signing_sources")
+        disclosures = context.get("disclosure_signing_sources", [])
+        package_id = record.get("id")
+    else:
+        return
+    if (not isinstance(sources, list) or not isinstance(disclosures, list)
+            or not 1 <= len(sources) + len(disclosures) <= 8
+            or any(not isinstance(item, dict) or set(item) != {"id", "updated_at"}
+                   or not isinstance(item.get("updated_at"), str) or not item["updated_at"]
+                   for item in sources)
+            or any(not isinstance(item, dict)
+                   or set(item) != {"id", "updated_at", "review_content_revision", "review_render_revision"}
+                   or not isinstance(item.get("updated_at"), str) or not item["updated_at"]
+                   or not isinstance(item.get("review_render_revision"), str)
+                   or not 1 <= len(item["review_render_revision"]) <= 200
+                   for item in disclosures)):
+        raise signwell_delivery.DeliveryPending("The saved form versions could not be confirmed. Reopen the document review before sending.")
+    try:
+        owner = str(uuid.UUID(str(user.get("id") or "")))
+        normalized_package = str(uuid.UUID(str(package_id))) if package_id is not None else None
+        normalized_sources = [{"id": str(uuid.UUID(str(item["id"]))), "updated_at": item["updated_at"]}
+                              for item in sources]
+        normalized_disclosures = [
+            {"id": str(uuid.UUID(str(item["id"]))), "updated_at": item["updated_at"],
+             "review_content_revision": str(uuid.UUID(str(item["review_content_revision"]))),
+             "review_render_revision": item["review_render_revision"]} for item in disclosures]
+        if (len({item["id"] for item in normalized_sources}) != len(normalized_sources)
+                or len({item["id"] for item in normalized_disclosures}) != len(normalized_disclosures)):
+            raise ValueError()
+    except (TypeError, ValueError, AttributeError):
+        raise signwell_delivery.DeliveryPending("The saved signing forms could not be confirmed. Reopen their review before sending.") from None
+    if normalized_disclosures:
+        rpc = "hof_reserve_document_signing_sources"
+        request = {"p_agent_user_id": owner, "p_package_id": normalized_package,
+                   "p_agreements": normalized_sources, "p_disclosures": normalized_disclosures}
+    else:
+        rpc = "hof_reserve_signing_sources"
+        request = {"p_agent_user_id": owner, "p_package_id": normalized_package,
+                   "p_sources": normalized_sources}
+    try:
+        async with httpx.AsyncClient(timeout=12) as client:
+            response = await client.post(f"{SUPABASE_URL}/rest/v1/rpc/{rpc}",
+                headers=_headers(), json=request)
+        if response.status_code >= 300:
+            try:
+                code = response.json().get("code")
+            except (ValueError, TypeError, AttributeError):
+                code = None
+            if code in {"40001", "55000"}:
+                raise signwell_delivery.DeliveryMismatch("Please review the current forms before sending. A saved form changed after your last review.")
+            if response.status_code == 409 or code in {"23505", "42501"}:
+                raise signwell_delivery.DeliveryMismatch("Please open the form’s existing signing request or prepare a new copy. This form is already reserved or unavailable.")
+            raise signwell_delivery.DeliveryPending("We couldn’t confirm the saved signing request. Check its status before trying again.")
+        if response.json() is not True:
+            raise signwell_delivery.DeliveryPending("We couldn’t confirm the saved signing request. Check its status before trying again.")
+    except (signwell_delivery.DeliveryPending, signwell_delivery.DeliveryMismatch):
+        raise
+    except Exception:
+        raise signwell_delivery.DeliveryPending("We couldn’t confirm the saved signing request. Check its status before trying again.") from None
 
 
 async def _deliver_tracked_signwell_request(user, table, record, data_field, prepared_data, payload, context):
     """Adapt the coordinator to owner/version-scoped PostgREST writes."""
-    if table not in {"hof_standalone_agreements", "hof_seller_disclosure_drafts"}:
+    if table not in {"hof_standalone_agreements", "hof_seller_disclosure_drafts", "hof_custom_document_packages"}:
         raise ValueError("Unsupported signing record.")
     current = dict(record)
     document_id = str(record.get("signwell_document_id") or "")
@@ -6674,14 +7525,23 @@ async def _deliver_tracked_signwell_request(user, table, record, data_field, pre
         if not current.get("updated_at"):
             return False
         previous_id = str(current.get("signwell_document_id") or "")
-        query = base_query + "&status=in.(draft,failed)"
+        allowed_statuses = "draft,ready_for_review,failed" if table == "hof_custom_document_packages" else "draft,failed"
+        query = base_query + f"&status=in.({allowed_statuses})"
         query += (f"&signwell_document_id=eq.{urllib.parse.quote(previous_id, safe='')}"
                   if previous_id else "&signwell_document_id=is.null")
         query += f"&updated_at=eq.{urllib.parse.quote(str(current['updated_at']), safe='')}"
-        query += f"&select=id,updated_at,status,signwell_document_id,{data_field}"
+        if table == "hof_custom_document_packages":
+            query += (f"&version=eq.{urllib.parse.quote(str(current.get('version') or ''), safe='')}"
+                      f"&select=id,updated_at,status,signwell_document_id,{data_field},version,content_fingerprint")
+        else:
+            query += f"&select=id,updated_at,status,signwell_document_id,{data_field}"
         body = {"status": "draft", "signwell_document_id": doc_id,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
-                data_field: {**prepared_data, signwell_delivery.JOURNAL_KEY: attempt}}
+                data_field: (attempt if data_field == "signwell_delivery_journal"
+                             else {**prepared_data, signwell_delivery.JOURNAL_KEY: attempt})}
+        if table == "hof_custom_document_packages":
+            body["version"] = int(current.get("version") or 0) + 1
+            body["content_fingerprint"] = attempt.get("fingerprint")
         async with httpx.AsyncClient(timeout=12) as client:
             response = await client.patch(f"{SUPABASE_URL}/rest/v1/{table}?{query}",
                                           headers={**_headers(), "Prefer": "return=representation"}, json=body)
@@ -6726,7 +7586,8 @@ async def _deliver_tracked_signwell_request(user, table, record, data_field, pre
             body["signed_at"] = now
         if state in {"sent", "signed"} and not current.get("sent_at"):
             body["sent_at"] = now
-        query = base_query + f"&signwell_document_id=eq.{urllib.parse.quote(doc_id, safe='')}&status=in.(draft,failed)&select=id,status,signwell_document_id"
+        allowed_statuses = "draft,ready_for_review,failed" if table == "hof_custom_document_packages" else "draft,failed"
+        query = base_query + f"&signwell_document_id=eq.{urllib.parse.quote(doc_id, safe='')}&status=in.({allowed_statuses})&select=id,status,signwell_document_id"
         async with httpx.AsyncClient(timeout=12) as client:
             response = await client.patch(f"{SUPABASE_URL}/rest/v1/{table}?{query}",
                                           headers={**_headers(), "Prefer": "return=representation"}, json=body)
@@ -6748,6 +7609,7 @@ async def _deliver_tracked_signwell_request(user, table, record, data_field, pre
                                   payload.get("conditional_rules") or [])
         return True
 
+    await _reserve_owned_signing_sources(user, table, record, context)
     return await signwell_delivery.deliver_verified_document(
         payload=payload, context=context, document_id=document_id, journal=journal,
         create=create, inspect=inspect, send=send, checkpoint=checkpoint, finish=finish,
@@ -10597,6 +11459,160 @@ class handler(BaseHTTPRequestHandler):
             if data.get("action") == "send_txr_agreement_for_signature":
                 result = asyncio.run(_send_txr_agreement_for_signature(user, data))
                 _json(self, 200, {"status": "ok", "signwell": result})
+                return
+            if data.get("action") == "validate_agent_document_package_selection":
+                if set(data) != {"action", "documents", "transaction"}:
+                    _json(self, 400, {"error": "Provide only a transaction type and selected document codes."})
+                    return
+                try:
+                    selection = custom_document_package.validate_selection(
+                        data.get("documents"), data.get("transaction")
+                    )
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "selection": selection})
+                return
+            if data.get("action") == "validate_agent_document_package_draft":
+                if set(data) != {"action", "documents", "transaction", "clientInfo"}:
+                    _json(self, 400, {"error": "Provide a transaction, selected documents, and client contact details only."})
+                    return
+                try:
+                    draft = custom_document_package.validate_draft(
+                        data.get("transaction"), data.get("documents"), data.get("clientInfo")
+                    )
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "draft": draft})
+                return
+            if data.get("action") == "save_agent_document_package_draft":
+                allowed = {"action", "transaction", "documents", "clientInfo"}
+                allowed_payloads = {
+                    frozenset(allowed),
+                    frozenset(allowed | {"packageId", "version"}),
+                    frozenset(allowed | {"clientRequestId"}),
+                }
+                if frozenset(data) not in allowed_payloads:
+                    _json(self, 400, {"error": "Provide the package selection and shared client details only."})
+                    return
+                try:
+                    draft = asyncio.run(_save_agent_document_package_draft(user, data))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                except (httpx.HTTPError, RuntimeError):
+                    _json(self, 503, {"error": "The save could not be confirmed. Reopen your recent packages before trying again."})
+                    return
+                _json(self, 200 if data.get("packageId") else 201, {"ok": True, "draft": draft})
+                return
+            if data.get("action") == "get_agent_document_package_draft":
+                if set(data) != {"action", "packageId"}:
+                    _json(self, 400, {"error": "Provide only the package draft ID."})
+                    return
+                try:
+                    draft = asyncio.run(_get_agent_document_package_draft(user, data.get("packageId")))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 404, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "draft": draft})
+                return
+            if data.get("action") == "list_agent_document_package_drafts":
+                if set(data) != {"action"}:
+                    _json(self, 400, {"error": "This request does not accept draft or client data."})
+                    return
+                drafts = asyncio.run(_list_agent_document_package_drafts(user))
+                _json(self, 200, {"ok": True, "drafts": drafts})
+                return
+            if data.get("action") == "get_agent_document_package_catalog":
+                if set(data) != {"action"}:
+                    _json(self, 400, {"error": "The catalog request does not accept client or document data."})
+                    return
+                catalog = custom_document_package.public_catalog()
+                try:
+                    asyncio.run(_agent_iabs_profile_record(user))
+                    iabs_status = "available"
+                except AgentIabsProfileMissing:
+                    iabs_status = "needs_setup"
+                except Exception:
+                    iabs_status = "unavailable"
+                catalog["profileDocuments"] = {"IABS": {"status": iabs_status}}
+                _json(self, 200, {"ok": True, "catalog": catalog})
+                return
+            if data.get("action") == "validate_agent_document_package_agreements":
+                if not {"action", "packageId", "agreementIds"}.issubset(data) or set(data) - ({"action", "packageId", "agreementIds"} | {"disclosureIds"}):
+                    _json(self, 400, {"error": "Provide only the package draft and saved agreement IDs."})
+                    return
+                try:
+                    package = asyncio.run(_validate_agent_document_package_agreements(
+                        user, data.get("packageId"), data.get("agreementIds"),
+                        **({"disclosure_ids": data["disclosureIds"]} if "disclosureIds" in data else {})
+                    ))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "package": package})
+                return
+            if data.get("action") == "list_agent_document_package_prepared_drafts":
+                if set(data) - {"action", "packageId", "includeDisclosures"}:
+                    _json(self, 400, {"error": "This request does not accept agreement or client data."})
+                    return
+                try:
+                    if "includeDisclosures" in data and type(data["includeDisclosures"]) is not bool:
+                        raise ValueError("Choose whether to include reviewed disclosures.")
+                    drafts = asyncio.run(_list_agent_document_package_prepared_drafts(
+                        user, data.get("packageId"),
+                        **({"include_disclosures": data["includeDisclosures"]} if "includeDisclosures" in data else {})))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "drafts": drafts})
+                return
+            if data.get("action") == "preview_agent_document_package_signing":
+                if not {"action", "packageId", "agreementIds"}.issubset(data) or set(data) - ({"action", "packageId", "agreementIds"} | {"disclosureIds"}):
+                    _json(self, 400, {"error": "Provide only the package draft and saved agreement IDs."})
+                    return
+                try:
+                    preview = asyncio.run(_preview_agent_document_package_signing(
+                        user, data.get("packageId"), data.get("agreementIds"),
+                        **({"disclosure_ids": data["disclosureIds"]} if "disclosureIds" in data else {})
+                    ))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                _json(self, 200, {"ok": True, "preview": preview})
+                return
+            if data.get("action") == "send_agent_document_package":
+                if not {"action", "packageId", "agreementIds", "confirmedPackageFingerprint"}.issubset(data) or set(data) - ({"action", "packageId", "agreementIds", "confirmedPackageFingerprint"} | {"disclosureIds"}):
+                    _json(self, 400, {"error": "Provide only the package draft and saved agreement IDs."})
+                    return
+                try:
+                    result = asyncio.run(_send_agent_document_package(
+                        user, data.get("packageId"), data.get("agreementIds"), data.get("confirmedPackageFingerprint"),
+                        **({"disclosure_ids": data["disclosureIds"]} if "disclosureIds" in data else {})
+                    ))
+                except ValueError as exc:
+                    _json(self, 400, {"error": str(exc)})
+                    return
+                except PermissionError as exc:
+                    _json(self, 409, {"error": str(exc)})
+                    return
+                except (httpx.HTTPError, RuntimeError):
+                    _json(self, 503, {"error": "Delivery could not be confirmed. Refresh this package's signature status before trying again."})
+                    return
+                _json(self, 200, {"ok": True, "package": result})
                 return
             if not asyncio.run(_is_platform_admin(user)):
                 _json(self, 403, {"error": "Admin access is not enabled for this account."})

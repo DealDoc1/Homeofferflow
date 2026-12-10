@@ -1,0 +1,223 @@
+{
+  "rls": {
+    "forced": false,
+    "enabled": true
+  },
+  "exists": true,
+  "columns": [
+    {
+      "name": "agreement_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "agent_user_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "package_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "source_updated_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    }
+  ],
+  "indexes": [
+    {
+      "name": "hof_signing_source_reservations_package_idx",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE INDEX hof_signing_source_reservations_package_idx ON public.hof_signing_source_reservations USING btree (package_id, agreement_id) WHERE (package_id IS NOT NULL)"
+    },
+    {
+      "name": "hof_signing_source_reservations_pkey",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_signing_source_reservations_pkey ON public.hof_signing_source_reservations USING btree (agreement_id)"
+    }
+  ],
+  "contract": "hof-signing-source-reservations-v1",
+  "policies": [],
+  "routines": [
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": true,
+      "signature": "hof_signing_private.guard_reserved_source_update()",
+      "definition": "CREATE OR REPLACE FUNCTION hof_signing_private.guard_reserved_source_update()\n RETURNS trigger\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'pg_catalog'\nAS $function$\ndeclare\n  reservation public.hof_signing_source_reservations%rowtype;\nbegin\n  if current_setting('role', true) is distinct from 'service_role'\n    and not pg_has_role(session_user, current_user, 'MEMBER')\n    and auth.uid() is distinct from old.agent_user_id then\n    raise exception using errcode = '42501', message = 'This saved form is unavailable.';\n  end if;\n  select * into reservation from public.hof_signing_source_reservations\n    where agreement_id = old.id;\n  if found then\n    if new.id is distinct from old.id or new.agent_user_id is distinct from old.agent_user_id then\n      raise exception using errcode = '23505', message = 'A reserved form cannot change ownership.';\n    end if;\n    if reservation.package_id is not null then\n      raise exception using errcode = '23505', message = 'This form belongs to a package signing request. Prepare a new copy to change it.';\n    end if;\n  end if;\n  return new;\nend;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    },
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": false,
+      "signature": "public.hof_reserve_signing_sources(uuid,uuid,jsonb)",
+      "definition": "CREATE OR REPLACE FUNCTION public.hof_reserve_signing_sources(p_agent_user_id uuid, p_package_id uuid, p_sources jsonb)\n RETURNS boolean\n LANGUAGE plpgsql\n SET search_path TO 'pg_catalog'\nAS $function$\ndeclare\n  item jsonb;\n  source_ids uuid[];\n  previous_ids uuid[];\n  source_row public.hof_standalone_agreements%rowtype;\n  reservation public.hof_signing_source_reservations%rowtype;\n  expected_version timestamptz;\n  locked_count integer := 0;\nbegin\n  if p_agent_user_id is null or jsonb_typeof(p_sources) is distinct from 'array' then\n    raise exception using errcode = '22023', message = 'Invalid signing source selection.';\n  end if;\n  if jsonb_array_length(p_sources) not between 1 and 8 then\n    raise exception using errcode = '22023', message = 'Choose between one and eight saved forms.';\n  end if;\n  for item in select value from jsonb_array_elements(p_sources) loop\n    if jsonb_typeof(item) is distinct from 'object' then\n      raise exception using errcode = '22023', message = 'Invalid signing source version.';\n    end if;\n    if (select count(*) from jsonb_object_keys(item)) <> 2\n      or jsonb_typeof(item->'id') is distinct from 'string'\n      or jsonb_typeof(item->'updated_at') is distinct from 'string'\n      or nullif(item->>'updated_at', '') is null then\n      raise exception using errcode = '22023', message = 'Invalid signing source version.';\n    end if;\n    -- Cast before any writes; malformed UUIDs/timestamps never create reservations.\n    perform (item->>'id')::uuid, (item->>'updated_at')::timestamptz;\n  end loop;\n  select array_agg((value->>'id')::uuid order by (value->>'id')::uuid)\n    into source_ids from jsonb_array_elements(p_sources);\n  if (select count(distinct value) from unnest(source_ids) value) <> cardinality(source_ids)\n    or (p_package_id is null and cardinality(source_ids) <> 1) then\n    raise exception using errcode = '22023', message = 'Choose distinct signing sources.';\n  end if;\n\n  if p_package_id is not null then\n    perform 1 from public.hof_custom_document_packages\n      where id = p_package_id and agent_user_id = p_agent_user_id\n        and status in ('draft', 'ready_for_review', 'failed') for update;\n    if not found then\n      raise exception using errcode = '42501', message = 'This unsent package is unavailable.';\n    end if;\n    select array_agg(agreement_id order by agreement_id) into previous_ids\n      from public.hof_signing_source_reservations where package_id = p_package_id;\n    if previous_ids is not null and previous_ids <> source_ids then\n      raise exception using errcode = '23505', message = 'This package already owns different saved forms.';\n    end if;\n  end if;\n\n  -- Every caller takes the same row locks in the same order. Competing package\n  -- and standalone claims serialize here, not around a network/API check.\n  for source_row in select * from public.hof_standalone_agreements\n    where id = any(source_ids) order by id for update loop\n    locked_count := locked_count + 1;\n  end loop;\n  if locked_count <> cardinality(source_ids) then\n    raise exception using errcode = '42501', message = 'A saved signing form is unavailable.';\n  end if;\n\n  for source_row in select * from public.hof_standalone_agreements\n    where id = any(source_ids) order by id loop\n    if source_row.agent_user_id is distinct from p_agent_user_id then\n      raise exception using errcode = '42501', message = 'A saved signing form is unavailable.';\n    end if;\n    select (value->>'updated_at')::timestamptz into expected_version\n      from jsonb_array_elements(p_sources) where (value->>'id')::uuid = source_row.id;\n    if source_row.updated_at is distinct from expected_version then\n      raise exception using errcode = '40001', message = 'A saved form changed after review.';\n    end if;\n    select * into reservation from public.hof_signing_source_reservations\n      where agreement_id = source_row.id;\n    if found then\n      if reservation.agent_user_id is distinct from p_agent_user_id\n        or reservation.package_id is distinct from p_package_id then\n        raise exception using errcode = '23505', message = 'A saved form already belongs to another signing request.';\n      end if;\n    else\n      if source_row.status not in ('draft', 'failed')\n        or (p_package_id is not null and (source_row.signwell_document_id is not null\n          or (source_row.agreement_data ? '_hof_signature_delivery'))) then\n        raise exception using errcode = '23505', message = 'A saved form already has a signing request.';\n      end if;\n      insert into public.hof_signing_source_reservations\n        (agreement_id, agent_user_id, package_id, source_updated_at)\n        values (source_row.id, p_agent_user_id, p_package_id, expected_version);\n    end if;\n  end loop;\n  return true;\nend;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    },
+    {
+      "path": [
+        "search_path=pg_catalog"
+      ],
+      "exists": true,
+      "definer": false,
+      "signature": "public.hof_signing_source_reservation_schema_snapshot()",
+      "definition": "CREATE OR REPLACE FUNCTION public.hof_signing_source_reservation_schema_snapshot()\n RETURNS jsonb\n LANGUAGE sql\n STABLE\n SET search_path TO 'pg_catalog'\nAS $function$\n-- Catalog only: no application rows, keys or recipient information.\nwith base as (\n-- Read-only catalog snapshot. Never selects application rows or migration statements.\nwith target as (\n  select oid, relowner, relacl, relrowsecurity, relforcerowsecurity\n  from pg_catalog.pg_class\n  where oid = pg_catalog.to_regclass('public.hof_signing_source_reservations')\n)\nselect jsonb_build_object(\n  'contract', 'hof-signing-source-reservations-v1',\n  'exists', exists(select 1 from target),\n  'rls', (select jsonb_build_object('enabled', relrowsecurity, 'forced', relforcerowsecurity) from target),\n  'columns', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', a.attname, 'type', pg_catalog.format_type(a.atttypid, a.atttypmod),\n      'notNull', a.attnotnull, 'default', pg_catalog.pg_get_expr(d.adbin, d.adrelid),\n      'grants', coalesce((select jsonb_agg(jsonb_build_object(\n        'role', case when grantee = 0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(grantee) end,\n        'privilege', privilege_type, 'grantable', is_grantable\n      ) order by grantee, privilege_type) from pg_catalog.aclexplode(a.attacl)), '[]'::jsonb)\n    ) order by a.attnum)\n    from pg_catalog.pg_attribute a\n    left join pg_catalog.pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum\n    where a.attrelid = (select oid from target) and a.attnum > 0 and not a.attisdropped\n  ), '[]'::jsonb),\n  'constraints', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', conname, 'type', contype, 'validated', convalidated,\n      'definition', pg_catalog.pg_get_constraintdef(oid)\n    ) order by conname)\n    from pg_catalog.pg_constraint where conrelid = (select oid from target)\n  ), '[]'::jsonb),\n  'indexes', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', c.relname, 'valid', i.indisvalid, 'ready', i.indisready,\n      'definition', pg_catalog.pg_get_indexdef(i.indexrelid)\n    ) order by c.relname)\n    from pg_catalog.pg_index i join pg_catalog.pg_class c on c.oid = i.indexrelid\n    where i.indrelid = (select oid from target)\n  ), '[]'::jsonb),\n  'policies', coalesce((\n    select jsonb_agg(jsonb_build_object(\n      'name', polname, 'command', polcmd, 'permissive', polpermissive,\n      'roles', (select jsonb_agg(case when r = 0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(r) end\n                               order by r) from unnest(polroles) r),\n      'using', pg_catalog.pg_get_expr(polqual, polrelid),\n      'check', pg_catalog.pg_get_expr(polwithcheck, polrelid)\n    ) order by polname)\n    from pg_catalog.pg_policy where polrelid = (select oid from target)\n  ), '[]'::jsonb),\n  'permissions', (\n    select jsonb_object_agg(role_name, rights)\n    from (\n      select role_name, jsonb_object_agg(privilege, case when exists(select 1 from target)\n        then pg_catalog.has_table_privilege(role_name, (select oid from target), privilege)\n        else false end) rights\n      from (values ('anon'), ('authenticated'), ('service_role')) roles(role_name)\n      cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) privileges(privilege)\n      group by role_name\n    ) role_rights\n  ),\n  'tableGrants', coalesce((\n    select jsonb_agg(jsonb_build_object('role', role_name, 'privilege', privilege_type,\n                                      'grantable', is_grantable) order by role_name, privilege_type)\n    from (\n      select case when grantee = 0 then 'PUBLIC' when grantee = relowner then 'TABLE_OWNER'\n                  else pg_catalog.pg_get_userbyid(grantee) end role_name,\n             privilege_type, is_grantable\n      from target cross join lateral pg_catalog.aclexplode(\n        coalesce(relacl, pg_catalog.acldefault('r', relowner))) acl\n    ) grants\n  ), '[]'::jsonb),\n  'publicGrants', coalesce((\n    select jsonb_agg(jsonb_build_object('privilege', privilege_type, 'grantable', is_grantable)\n                     order by privilege_type)\n    from target cross join lateral pg_catalog.aclexplode(\n      coalesce(relacl, pg_catalog.acldefault('r', relowner))) acl where grantee = 0\n  ), '[]'::jsonb)\n) as schema_snapshot\n)\n\nselect schema_snapshot || jsonb_build_object(\n  'routines', (select jsonb_agg(jsonb_build_object(\n    'signature', signature, 'exists', p.oid is not null, 'definer', p.prosecdef,\n    'path', p.proconfig, 'definition', pg_catalog.pg_get_functiondef(p.oid),\n    'permissions', (select jsonb_object_agg(role_name,\n       case when p.oid is null then false else pg_catalog.has_function_privilege(role_name,p.oid,'EXECUTE') end)\n       from (values ('anon'),('authenticated'),('service_role')) r(role_name)),\n    'publicExecute', exists(select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner)))\n       where grantee=0 and privilege_type='EXECUTE')\n  ) order by signature) from (values\n    ('public.hof_reserve_signing_sources(uuid,uuid,jsonb)'),\n    ('hof_signing_private.guard_reserved_source_update()'),\n    ('public.hof_signing_source_reservation_schema_snapshot()')\n  ) signatures(signature) left join pg_catalog.pg_proc p on p.oid=pg_catalog.to_regprocedure(signature)),\n  'guardTrigger', coalesce((select jsonb_agg(jsonb_build_object(\n      'name', tgname, 'enabled', tgenabled, 'definition', pg_catalog.pg_get_triggerdef(oid)\n    ) order by tgname) from pg_catalog.pg_trigger\n    where tgrelid=pg_catalog.to_regclass('public.hof_standalone_agreements')\n      and tgname='hof_guard_reserved_source_update' and not tgisinternal), '[]'::jsonb),\n  'privateSchema', jsonb_build_object(\n    'anonUsage', pg_catalog.has_schema_privilege('anon','hof_signing_private','USAGE'),\n    'authenticatedUsage', pg_catalog.has_schema_privilege('authenticated','hof_signing_private','USAGE'),\n    'serviceUsage', pg_catalog.has_schema_privilege('service_role','hof_signing_private','USAGE'),\n    'serviceCreate', pg_catalog.has_schema_privilege('service_role','hof_signing_private','CREATE'),\n    'publicUsage', exists(select 1 from pg_catalog.pg_namespace n cross join lateral\n      pg_catalog.aclexplode(coalesce(n.nspacl,pg_catalog.acldefault('n',n.nspowner))) a\n      where n.nspname='hof_signing_private' and a.grantee=0 and a.privilege_type='USAGE')\n  )\n) as schema_snapshot from base;\n$function$\n",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "publicExecute": false
+    }
+  ],
+  "constraints": [
+    {
+      "name": "hof_signing_source_reservations_agent_user_id_fkey",
+      "type": "f",
+      "validated": true,
+      "definition": "FOREIGN KEY (agent_user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "hof_signing_source_reservations_agreement_id_fkey",
+      "type": "f",
+      "validated": true,
+      "definition": "FOREIGN KEY (agreement_id) REFERENCES public.hof_standalone_agreements(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "hof_signing_source_reservations_pkey",
+      "type": "p",
+      "validated": true,
+      "definition": "PRIMARY KEY (agreement_id)"
+    }
+  ],
+  "permissions": {
+    "anon": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "service_role": {
+      "DELETE": false,
+      "INSERT": true,
+      "SELECT": true,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "authenticated": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    }
+  },
+  "tableGrants": [
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "UPDATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "SELECT"
+    }
+  ],
+  "guardTrigger": [
+    {
+      "name": "hof_guard_reserved_source_update",
+      "enabled": "O",
+      "definition": "CREATE TRIGGER hof_guard_reserved_source_update BEFORE UPDATE ON public.hof_standalone_agreements FOR EACH ROW EXECUTE FUNCTION hof_signing_private.guard_reserved_source_update()"
+    }
+  ],
+  "publicGrants": [],
+  "privateSchema": {
+    "anonUsage": false,
+    "publicUsage": false,
+    "serviceUsage": true,
+    "serviceCreate": false,
+    "authenticatedUsage": false
+  }
+}

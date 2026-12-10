@@ -163,6 +163,7 @@
       if(Array.isArray(value))form.querySelectorAll(`[name="${key}"]`).forEach(input=>{input.checked=value.includes(input.value);});
       else if(form.elements.namedItem(key))form.elements.namedItem(key).value=value;
     }
+    if (!saved) root.hofApplyCustomPackageClientNames?.(form, 'TXR-1102', ['landlord_one', 'landlord_two']);
     let step=0,busy=false,uncertain=false;const get=key=>form.elements.namedItem(key)?.value||'';
     const validActor=()=>{if(current(actor)&&active())return true;modal.remove();return false;};
     function sync() {

@@ -71,6 +71,12 @@ class Store:
                 if token=='Bearer qa-token':return httpx.Response(200,json=USER)
                 if token=='Bearer other-token':return httpx.Response(200,json={**USER,'id':'other-owner'})
                 return httpx.Response(401,json={})
+            if path == '/rest/v1/rpc/hof_reserve_signing_sources':
+                body = json.loads(request.content)
+                assert body['p_agent_user_id'] == self.record['agent_user_id']
+                assert body['p_package_id'] is None
+                assert body['p_sources'] == [{'id': self.record['id'], 'updated_at': self.record['updated_at']}]
+                return httpx.Response(200, json=True)
             if path.startswith('/storage/v1/object/'):
                 if '/agent-documents/' in path:
                     return httpx.Response(200,content=self.iabs_bytes) if self.iabs_bytes else httpx.Response(self.iabs_error,content=b'')
