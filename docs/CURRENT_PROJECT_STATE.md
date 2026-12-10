@@ -1,3 +1,20 @@
+# Package release reconciled with live AI review — December 10, 2026 UTC
+
+Uploaded-contract AI review (#3) is live and production-verified at 668afd4649e8;
+2 of the 4 enhancements are deployed. This package candidate merges that exact
+production revision, retaining its AI implementation, and advances shell to258.
+Buyer/custom packages (#2) remain pending actual separate-file provider proof,
+coordinated four migrations, exact-head CI, and fresh cost/release checks.
+
+Package readback now rejects fields moved between source files before sending,
+including missing empty groups. Failed verification preserves the tracked draft
+and prevents duplicate creation. A fixed private QA operator pins the reviewed
+fictional specimen and the two existing QA inboxes; durable journals prevent
+replaying uncertain create/send responses. No new provider request, migration
+or deployment was made in this checkpoint. Native (#4) remains local; owner
+TestFlight is still0.1.0(4). Evidence: package-multifile-readback-2026-12-10.md
+under docs/release-evidence. Older status sections below are historical.
+
 # Public packages/AI corrected candidate passes CI
 
 Code head bc6aaade passes CI48462669803, including golden PDFs/signer geometry;

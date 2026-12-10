@@ -130,6 +130,27 @@ class SignwellDeliveryAdapterTests(unittest.TestCase):
                     asyncio.run(scenario(fixture))
                     fixture.client.delete.assert_not_awaited()
 
+    def test_wrong_source_file_group_preserves_tracked_draft_without_sending(self):
+        async def scenario(f):
+            f.payload['fields'] = [[{'api_id': 'agreement-signature', 'recipient_id': '1'}],
+                                   [{'api_id': 'notice-signature', 'recipient_id': '1'}]]
+            original = f.get
+            async def switched(url, **kwargs):
+                response = await original(url, **kwargs)
+                document = response.json()
+                document['fields'].reverse()
+                return f.response(document)
+            f.client.get.side_effect = switched
+            with self.assertRaises(DELIVERY.DeliveryMismatch):
+                await f.deliver()
+            self.assertEqual((f.creates, f.sends), (1, 0))
+            self.assertTrue(f.row.get('signwell_document_id'))
+            # Same tracked request fails closed again; never create/send a copy.
+            with self.assertRaises(DELIVERY.DeliveryMismatch):
+                await f.deliver()
+            self.assertEqual((f.creates, f.sends), (1, 0))
+        self.run_case(scenario)
+
     def test_zero_row_claim_cannot_send(self):
         async def scenario(f):
             f.reject_claim = True
