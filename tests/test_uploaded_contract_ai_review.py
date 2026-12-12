@@ -192,7 +192,20 @@ class StandardResaleReviewCapacityTests(unittest.TestCase):
             contract.pdf_page_count(at_limit + b' ')
         html = (Path(__file__).resolve().parents[1] / 'index.html').read_text()
         ui = html.split('  function renderUploadedContractReview(', 1)[1].split('  async function saveAiReviewPlaceholder(', 1)[0]
-        self.assertIn('up to 3 MB and 25 pages', ui)
+        self.assertIn('up to 3 MB and 100 pages', ui)
         self.assertIn('pdf.size > 3 * 1024 * 1024', ui)
         self.assertEqual(contract.MAX_PDF_BYTES, 3 * 1024 * 1024)
-        self.assertEqual(contract.MAX_PDF_PAGES, 25)
+        self.assertEqual(contract.MAX_PDF_PAGES, 100)
+
+
+class UploadedContractPageAllowanceTests(unittest.TestCase):
+    def test_full_attachment_packet_accepts_100_pages_and_refuses_101_without_model_call(self):
+        from pypdf import PdfWriter
+        writer=PdfWriter()
+        for _ in range(100):writer.add_blank_page(width=612,height=792)
+        data=BytesIO();writer.write(data)
+        with patch.object(contract.httpx,'post') as model:
+            self.assertEqual(contract.pdf_page_count(data.getvalue()),100)
+            writer.add_blank_page(width=612,height=792);data=BytesIO();writer.write(data)
+            with self.assertRaisesRegex(ValueError,'1 to 100 pages'):contract.pdf_page_count(data.getvalue())
+        model.assert_not_called()

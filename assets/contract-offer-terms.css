@@ -1,0 +1,18 @@
+.hof-contract-terms { color:#f4f7fc; margin-top:1.5rem; border-top:1px solid rgba(255,255,255,.18); padding-top:1rem; }
+.hof-contract-terms details { margin:1rem 0; }
+.hof-contract-terms summary { color:#f4f7fc; cursor:pointer; padding:.65rem 0; font-weight:700; }
+.hof-contract-terms-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; margin-top:1rem; }
+.hof-contract-terms .field { min-width:0; }
+.hof-contract-terms .field label { display:block; margin-bottom:.4rem; }
+.hof-contract-terms input:not([type=checkbox]),.hof-contract-terms select { width:100%; box-sizing:border-box; min-height:44px; background:#142b46; color:#fff; border:1px solid #68809c; border-radius:8px; padding:.65rem; color-scheme:dark; }
+.hof-contract-terms option { background:#142b46; color:#fff; }
+.hof-contract-terms small { display:block; color:#d0dbea; margin:.4rem 0; line-height:1.5; }
+.hof-contract-terms button { white-space:normal; min-height:44px; }
+.hof-contract-terms button:disabled { opacity:.55; cursor:not-allowed; }
+.hof-contract-terms input:focus-visible,.hof-contract-terms select:focus-visible,.hof-contract-terms button:focus-visible { outline:2px solid #e3ba56; outline-offset:3px; }
+.hof-contract-confirm { display:flex; gap:.65rem; align-items:flex-start; line-height:1.5; margin-top:1rem; }
+.hof-contract-confirm input { width:20px; height:20px; flex-shrink:0; margin-top:.2rem; }
+.hof-contract-terms [hidden] { display:none!important; }
+@media(max-width:600px){ .hof-contract-terms-grid { grid-template-columns:minmax(0,1fr); } .hof-contract-terms button { max-width:100%; } }
+.hof-contract-terms button[type=submit] { background:#e3ba56; color:#0d1f35; border:0; border-radius:8px; padding:.8rem 1rem; font:inherit; font-weight:700; cursor:pointer; }
+.hof-contract-terms ul { padding-inline-start:1.2rem; margin:.5rem 0 1rem; }

@@ -1,0 +1,254 @@
+{
+  "rls": {
+    "forced": false,
+    "enabled": true
+  },
+  "bucket": {
+    "id": "contract-review-uploads",
+    "public": false,
+    "fileSizeLimit": 20971520,
+    "allowedMimeTypes": [
+      "application/pdf"
+    ]
+  },
+  "exists": true,
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "owner_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "byte_size",
+      "type": "integer",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "sha256",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "grants": [],
+      "default": "'pending'::text",
+      "notNull": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    },
+    {
+      "name": "cleanup_after",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "(now() + '02:05:00'::interval)",
+      "notNull": true
+    }
+  ],
+  "indexes": [
+    {
+      "name": "hof_contract_review_uploads_cleanup_idx",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE INDEX hof_contract_review_uploads_cleanup_idx ON public.hof_contract_review_uploads USING btree (cleanup_after)"
+    },
+    {
+      "name": "hof_contract_review_uploads_pkey",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_contract_review_uploads_pkey ON public.hof_contract_review_uploads USING btree (id)"
+    }
+  ],
+  "routine": {
+    "strict": false,
+    "bodyMd5": "89fcae11a30e5a98078b745e632d9bd7",
+    "returns": "SETOF public.hof_contract_review_uploads",
+    "settings": [
+      "search_path=\"\""
+    ],
+    "arguments": "p_id uuid, p_owner uuid, p_bytes integer, p_sha256 text",
+    "volatility": "v",
+    "permissions": {
+      "anon": false,
+      "service_role": true,
+      "authenticated": false
+    },
+    "securityDefiner": true
+  },
+  "contract": "hof-contract-upload-schema-v1",
+  "policies": [],
+  "triggers": [],
+  "constraints": [
+    {
+      "name": "hof_contract_review_uploads_byte_size_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK (((byte_size >= 5) AND (byte_size <= 20971520)))"
+    },
+    {
+      "name": "hof_contract_review_uploads_pkey",
+      "type": "p",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "hof_contract_review_uploads_sha256_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((sha256 ~ '^[a-f0-9]{64}$'::text))"
+    },
+    {
+      "name": "hof_contract_review_uploads_status_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'completed'::text, 'failed'::text, 'cancelled'::text])))"
+    }
+  ],
+  "permissions": {
+    "anon": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "service_role": {
+      "DELETE": true,
+      "INSERT": true,
+      "SELECT": true,
+      "UPDATE": true,
+      "TRIGGER": true,
+      "TRUNCATE": true,
+      "REFERENCES": true
+    },
+    "authenticated": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    }
+  },
+  "tableGrants": [
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "UPDATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "UPDATE"
+    }
+  ],
+  "publicGrants": [],
+  "storagePolicy": {
+    "name": "hof_contract_review_uploads_deny_client",
+    "check": "(bucket_id <> 'contract-review-uploads'::text)",
+    "roles": [
+      "anon",
+      "authenticated"
+    ],
+    "using": "(bucket_id <> 'contract-review-uploads'::text)",
+    "command": "*",
+    "permissive": false
+  },
+  "storageObjectsRls": true,
+  "snapshotPermissions": {
+    "anon": false,
+    "service_role": true,
+    "authenticated": false
+  }
+}

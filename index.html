@@ -18338,10 +18338,10 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     el.className = '';
     el.innerHTML = `
       <div class="platform-card">
-        <h4>Offer Review</h4>
-        <p>Review strengths, risk points, and questions to verify before sending a packet.</p>
-        <div class="ai-score-ring">${score}</div>
-        <div class="notice gold">This snapshot uses your current offer details. Open Offer Review for a fuller market-and-terms review. Neither result is legal advice, broker advice, a valuation opinion, or a guarantee of acceptance.</div>
+        <h4>Current offer strength</h4>
+        <p>Based on the offer terms entered in HomeOfferFlow.</p>
+        <div class="ai-score-ring" aria-label="Current offer strength: ${score} out of 100">${score}</div>
+        <div class="notice gold">This score uses your current offer details. Reviewing an uploaded PDF does not change this score or your offer terms. Open Offer Review for a fuller market-and-terms review. Neither result is legal advice, broker advice, a valuation opinion, or a guarantee of acceptance.</div>
         <div class="platform-actions"><button type="button" onclick="saveAiReviewPlaceholder()">Save Review Snapshot</button><button type="button" onclick="openWizard(true); showStepById && showStepById('step8')">Open Offer Review</button></div>
         <div id="aiDashboardStatus" class="platform-status"></div>
       </div>
@@ -18366,12 +18366,12 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     card.className = 'platform-card contract-review-card';
     card.innerHTML = `
       <summary><strong>Review an uploaded contract</strong></summary>
-      <p>Check a Texas 1–4 Family Residential Contract (Resale) and its attachments. Findings include page references where available.</p>
+      <p>Check a Texas 1–4 Family Residential Contract (Resale) and its attachments. These document checks are separate from your current offer’s strength score. Findings include page references where available.</p>
       <p role="status" aria-live="polite"></p>
       <form hidden>
         <div class="field"><label for="hofContractReviewFile">Contract PDF</label>
           <input id="hofContractReviewFile" type="file" accept="application/pdf,.pdf" required>
-          <small>One PDF, up to 3 MB and 25 pages. Share only the pages needed for review. Google processes the PDF and may log it temporarily for safety or legal requirements.</small>
+          <small>One PDF, up to 3 MB and 100 pages. Share only the pages needed for review. Google processes the PDF and may log it temporarily for safety or legal requirements.</small>
         </div>
         <label style="display:flex;align-items:flex-start;gap:.55rem;margin-top:.75rem;"><input type="checkbox" name="share" required style="margin-top:.2rem;"> <span>I have permission to send this PDF to Google Gemini for this review.</span></label>
         <div class="platform-actions"><button type="submit">Review with Gemini</button></div>
@@ -18385,6 +18385,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     const share = form.elements.share;
     const submit = form.querySelector('button');
     const findings = card.querySelector('section');
+    const fileHint = card.querySelector('small');
     const endpoint = '/api/ai-offer-review?mode=contract-review';
     const isCurrent = () => card.isConnected && hofAuth.session?.user?.id === owner
       && window.__hofAccountProfileEpoch === epoch;
@@ -18392,12 +18393,16 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     let controller;
     let openPreview;
     let checked = false;
+    let uploadCapability = null;
+    let termCapability = false;
+    let disposeTerms;
     const closeContractPreview = () => {
       if (openPreview?.isConnected) window.hofClosePdfPreview?.(false);
       openPreview = null;
     };
     window.hofClearUploadedContractReview = () => {
       controller?.abort();
+      disposeTerms?.();
       closeContractPreview();
       card.remove();
       window.hofClearUploadedContractReview = null;
@@ -18411,8 +18416,15 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
       try {
         const response = await fetch(endpoint, { headers: headers(), signal: controller.signal, cache: 'no-store' });
         if (!isCurrent()) return;
-        if (!response.ok || (await response.json()).available !== true) throw new Error();
+        const availability = await response.json();
+        if (!response.ok || availability.available !== true) throw new Error();
         if (!isCurrent()) return;
+        if (window.hofContractReviewUpload?.limits(availability).maxBytes === 20 * 1024 * 1024
+            && window.crypto?.subtle && typeof hofAuth.client?.storage?.from === 'function') {
+          uploadCapability = availability;
+          if (fileHint) fileHint.textContent = 'One PDF, up to 20 MB and 100 pages. Larger PDFs use temporary private storage for review and automatic cleanup. Google processes the PDF and may log it temporarily for safety or legal requirements.';
+        }
+        termCapability = availability.contractTermReviewVersion === 1 && !!window.hofContractOfferTerms?.mount && !!window.crypto?.subtle;
         checked = true;
         form.hidden = false;
         status.textContent = '';
@@ -18425,6 +18437,8 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     });
 
     file.addEventListener('change', () => {
+      disposeTerms?.();
+      disposeTerms = null;
       closeContractPreview();
       share.checked = false;
       findings.replaceChildren();
@@ -18436,21 +18450,26 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
       event.preventDefault();
       const pdf = file.files[0];
       if (!isCurrent() || !checked || controller || !share.checked || !pdf) return;
-      if (pdf.size === 0 || pdf.size > 3 * 1024 * 1024) {
-        status.textContent = 'Choose a PDF up to 3 MB.';
+      if (pdf.size === 0 || pdf.size > (uploadCapability ? 20 : 3) * 1024 * 1024) {
+        status.textContent = `Choose a PDF up to ${uploadCapability ? 20 : 3} MB.`;
         return;
       }
       controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), 60000);
+      const timeout = setTimeout(() => controller?.abort(), uploadCapability && pdf.size > 3 * 1024 * 1024 ? 180000 : 60000);
       file.disabled = share.disabled = submit.disabled = true;
+      disposeTerms?.();
+      disposeTerms = null;
       closeContractPreview();
       findings.replaceChildren();
       findings.hidden = true;
       status.textContent = 'Reviewing the PDF…';
       try {
-        const response = await fetch(endpoint, {
+        const reviewHeaders = { ...headers(), ...(termCapability ? { 'X-HOF-Contract-Term-Review': '1' } : {}) };
+        const response = uploadCapability && pdf.size > 3 * 1024 * 1024
+          ? await window.hofContractReviewUpload.review({file:pdf, userId:owner, client:hofAuth.client, capability:uploadCapability, consent:share.checked, headers:reviewHeaders, isCurrent, signal:controller.signal})
+          : await fetch(endpoint, {
           method: 'POST', body: pdf, signal: controller.signal,
-          headers: { ...headers(), 'Content-Type': 'application/pdf', 'X-HOF-Contract-Consent': 'true' },
+          headers: { ...reviewHeaders, 'Content-Type': 'application/pdf', 'X-HOF-Contract-Consent': 'true' },
         });
         const review = await response.json();
         if (!isCurrent()) return;
@@ -18467,9 +18486,9 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
         if (review.form !== 'texas_resale' || !Array.isArray(review.checks)) throw new Error();
         const statusLabels = { observed: 'Observed', needs_review: 'Verify this', not_visible: 'Couldn’t verify' };
         const heading = document.createElement('h4');
-        heading.textContent = 'Review findings';
+        heading.textContent = 'Uploaded document findings';
         const intro = document.createElement('p');
-        intro.textContent = 'Verify these findings against the original pages and attachments before acting.';
+        intro.textContent = `Document: ${pdf.name}. Verify these findings against the original pages and attachments before acting.`;
         const list = document.createElement('ul');
         list.style.paddingInlineStart = '1.2rem';
         for (const check of review.checks) {
@@ -18498,9 +18517,32 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
         }
         findings.append(heading, intro, list);
         findings.hidden = false;
-        status.textContent = 'Review ready.';
-      } catch (_) {
-        if (isCurrent()) status.textContent = 'The review could not finish. Try again later.';
+        status.textContent = 'Document checks ready. Your offer strength score and offer terms were not changed.';
+        if (termCapability && review.contractTermReviewVersion === 1) {
+          try {
+            disposeTerms = await window.hofContractOfferTerms.mount({
+              host: findings, review, file: pdf,
+              isCurrent: () => isCurrent() && file.files[0] === pdf,
+              headers,
+              openPage: (page, trigger) => {
+                if (!isCurrent() || file.files[0] !== pdf) return;
+                if (typeof window.hofShowPdfPreview !== 'function') {
+                  status.textContent = `Open your original PDF to review page ${page}.`;
+                  return;
+                }
+                openPreview = window.hofShowPdfPreview(pdf.slice(0, pdf.size, 'application/pdf'), 'Uploaded contract', trigger, { page });
+              }
+            });
+            if (!isCurrent() || file.files[0] !== pdf) { disposeTerms?.(); return; }
+            status.textContent = 'Document checks ready. Verify the PDF terms below to calculate uploaded contract strength.';
+          } catch (_) {
+            if (isCurrent()) status.textContent = 'Document checks ready, but extracted terms could not be verified. No uploaded contract strength was calculated.';
+          }
+        }
+      } catch (error) {
+        if (isCurrent()) status.textContent = error?.code === 'contract_upload_unconfirmed' && error.reviewAttempted === false
+          ? 'The PDF could not be uploaded or verified. No AI review was requested. Choose the PDF again to retry.'
+          : 'The review could not be confirmed. It may have used a review allowance. No automatic retry was sent.';
       } finally {
         clearTimeout(timeout);
         controller = null;
@@ -21203,6 +21245,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     const earnest = money(p.earnestMoney);
     const optionFee = money(p.optionFee);
     const optionDays = Number(p.optionDays || 0);
+    const explicitZeroOption = String(p.optionDays ?? '').trim() === '0';
     const concession = money(p.concessionAmount);
     const financing = String(p.financing || '').toLowerCase();
     const saleCont = String(p.saleContingency || '').toLowerCase();
@@ -21262,6 +21305,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     if (financing === 'cash') { score += 18; strengths.push('Cash financing is highly seller-friendly because it improves certainty and removes lender risk.'); }
     else if (financing === 'conventional') { score += 10; strengths.push('Conventional financing is generally cleaner than FHA/VA/USDA if pre-approval is strong.'); }
     else if (['fha','va','usda'].includes(financing)) { score += 2; risks.push('Government-backed financing can add appraisal/property-condition sensitivity.'); }
+    else if (financing === 'assumption' || financing === 'seller_financing') { score -= 7; risks.push('This financing arrangement needs a closer review of approval and closing certainty.'); }
     else { score -= 7; risks.push('Financing type is missing or unclear.'); }
 
     // Seller-favorable economics and timeline.
@@ -21272,7 +21316,8 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     else if (earnest) { score -= 2; risks.push('Earnest money appears light for a seller-favored offer.'); }
     else { score -= 10; risks.push('Earnest money is missing.'); }
 
-    if (optionDays > 0 && optionDays <= 3) { score += 12; strengths.push('Very short option period is strongly seller-friendly if inspections can be completed quickly.'); }
+    if (explicitZeroOption) { score += 12; strengths.push('A stated zero-day option period improves seller certainty; verify the agreed termination rights.'); }
+    else if (optionDays > 0 && optionDays <= 3) { score += 12; strengths.push('Very short option period is strongly seller-friendly if inspections can be completed quickly.'); }
     else if (optionDays <= 5 && optionDays > 0) { score += 9; strengths.push('Short option period can improve seller confidence.'); }
     else if (optionDays <= 7 && optionDays > 0) { score += 5; strengths.push('Option period is within a common Texas starter range.'); }
     else if (optionDays > 7 && optionDays <= 10) { score -= 3; risks.push('Option period is a little longer than a seller-favored posture.'); }
@@ -21283,7 +21328,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
     else if (optionFee >= 500) { score += 4; strengths.push('Option fee is stronger than a basic starter amount.'); }
     else if (optionFee >= 250) { score += 2; strengths.push('Option fee is present and appears within a typical starter range.'); }
     else if (optionFee > 0) { strengths.push('Option fee is present.'); }
-    else { score -= 4; risks.push('Option fee is missing.'); }
+    else if (!explicitZeroOption) { score -= 4; risks.push('Option fee is missing.'); }
 
     if (saleCont === 'no') { score += 6; strengths.push('No sale-of-other-property contingency keeps the offer cleaner for the seller.'); }
     else if (saleCont === 'yes') { score -= 24; risks.push('Sale-of-other-property contingency is a major seller-confidence reducer.'); suggestions.push('Remove or tighten the sale contingency if possible.'); }
@@ -21317,7 +21362,7 @@ function routeAfterMagicLinkIfNeeded(returningFromSignIn = false) {
 
     const finalScore = clamp(score);
     const closingCertainty = clamp(70 + (financing === 'cash' ? 18 : financing === 'conventional' ? 8 : 0) + (saleCont === 'no' ? 8 : 0) - (saleCont === 'yes' ? 22 : 0) - (wantsConcessions === 'yes' && concession ? 4 : 0) + (closeDays && closeDays <= 30 ? 5 : 0));
-    const buyerProtection = clamp(82 + (optionDays >= 7 ? 6 : 0) - (appraisal === 'waiver' ? 10 : 0) - (asIs === 'yes' ? 5 : 0) - (optionDays && optionDays <= 3 ? 8 : 0));
+    const buyerProtection = clamp(82 + (optionDays >= 7 ? 6 : 0) - (appraisal === 'waiver' ? 10 : 0) - (asIs === 'yes' ? 5 : 0) - (explicitZeroOption || optionDays && optionDays <= 3 ? 8 : 0));
     const contractQuality = clamp(82 + Math.min(8, strengths.length) - Math.min(16, risks.length * 2));
     const marketFit = clamp((dom || reductions || listPrice || notes || status) ? 60 + marketAdj + (finalScore >= 80 ? 8 : 0) : Math.max(68, Math.min(82, finalScore - 6)));
 
@@ -29365,5 +29410,8 @@ function hofSpreadsheetCsvCell(value) {
   }
 </style>
 <script src="/assets/agent-custom-document-package.js?v=20261206-disclosure-package"></script>
+<link rel="stylesheet" href="/assets/contract-offer-terms.css?v=20261210-confirmed-terms">
+<script charset="utf-8" src="/assets/contract-offer-terms.js?v=20261210-confirmed-terms"></script>
+<script src="/assets/contract-review-upload.js?v=20261210-confirmed-terms"></script>
 </body>
 </html>
