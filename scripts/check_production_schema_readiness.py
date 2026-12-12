@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from urllib.parse import urlencode, quote
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -202,10 +203,40 @@ def large_uploads_requested(values: dict[str, str]) -> bool:
     return configured_value('ENABLE_GEMINI_CONTRACT_LARGE_UPLOADS', values) == 'true'
 
 
+def review_key_configured(values: dict[str, str]) -> bool:
+    """Verify redacted production secrets by metadata, never request their value."""
+    key = configured_value('GEMINI_API_KEY', values).strip()
+    if key and key != '[SENSITIVE]':
+        return True
+    # Explicit process overrides remain authoritative, including empty values.
+    if 'GEMINI_API_KEY' in os.environ:
+        return False
+    token = os.environ.get('VERCEL_TOKEN', '').strip()
+    project = os.environ.get('VERCEL_PROJECT_ID', '')
+    team = os.environ.get('VERCEL_ORG_ID', '')
+    if not token or not project.startswith('prj_') or not team.startswith('team_'):
+        return False
+    query = urlencode({'teamId': team, 'decrypt': 'false'})
+    request = Request(
+        f'https://api.vercel.com/v10/projects/{quote(project, safe="")}/env?{query}',
+        headers={'Authorization': f'Bearer {token}', 'Accept': 'application/json'},
+        method='GET',
+    )
+    with urlopen(request, timeout=30) as response:
+        payload = json.load(response)
+    if not isinstance(payload, dict) or not isinstance(payload.get('envs'), list):
+        return False
+    matches = [row for row in payload['envs'] if isinstance(row, dict)
+               and row.get('key') == 'GEMINI_API_KEY'
+               and isinstance(row.get('target'), list) and 'production' in row['target']
+               and not row.get('gitBranch') and not row.get('customEnvironmentIds')]
+    return len(matches) == 1 and matches[0].get('type') == 'sensitive'
+
+
 def upload_configuration_ready(values: dict[str, str]) -> bool:
     cleanup_secret = configured_value('CRON_SECRET', values)
     if (configured_value('ENABLE_GEMINI_CONTRACT_REVIEW', values) != 'true'
-            or not configured_value('GEMINI_API_KEY', values).strip()
+            or not review_key_configured(values)
             or len(cleanup_secret) < 32 or any(not 33 <= ord(char) <= 126 for char in cleanup_secret)):
         return False
     config = json.loads((REPO_ROOT / 'vercel.json').read_text())

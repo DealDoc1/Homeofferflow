@@ -80,6 +80,46 @@ class UploadReleaseSchemaTests(unittest.TestCase):
             status=module.main([])
         return status,output.getvalue(),calls.call_count
 
+    def test_protected_review_key_requires_scoped_production_metadata(self):
+        env = {'VERCEL_TOKEN':'fictional-token','VERCEL_PROJECT_ID':'prj_fictional',
+               'VERCEL_ORG_ID':'team_fictional'}
+        row = {'key':'GEMINI_API_KEY','type':'sensitive','target':['production']}
+        calls = []
+        @contextmanager
+        def opened(request, timeout):
+            calls.append(request)
+            yield io.StringIO(json.dumps({'envs':[row]}))
+        with patch.dict(module.os.environ,env,clear=True),patch.object(module,'urlopen',side_effect=opened):
+            self.assertTrue(module.review_key_configured({'GEMINI_API_KEY':'[SENSITIVE]'}))
+            self.assertIn('decrypt=false', calls[0].full_url)
+            self.assertIn('/projects/prj_fictional/env?', calls[0].full_url)
+            self.assertIn('teamId=team_fictional', calls[0].full_url)
+            self.assertEqual(calls[0].method,'GET')
+            self.assertIsNone(calls[0].data)
+        for change in ({'type':'encrypted'},{'target':['preview']},
+                       {'gitBranch':'feature'},{'customEnvironmentIds':['env_other']},
+                       {'key':'OTHER'}):
+            with patch.dict(module.os.environ,env,clear=True),patch.object(module,'urlopen',return_value=io.StringIO(json.dumps({'envs':[{**row,**change}]}))):
+                self.assertFalse(module.review_key_configured({'GEMINI_API_KEY':'[SENSITIVE]'}))
+        for payload in ({'envs':[row,row]}, {'envs':[]}, {}, []):
+            with patch.dict(module.os.environ,env,clear=True),patch.object(module,'urlopen',return_value=io.StringIO(json.dumps(payload))):
+                self.assertFalse(module.review_key_configured({}))
+        for override in ('','[SENSITIVE]'):
+            with patch.dict(module.os.environ,{**env,'GEMINI_API_KEY':override},clear=True),patch.object(module,'urlopen') as call:
+                self.assertFalse(module.review_key_configured({'GEMINI_API_KEY':'[SENSITIVE]'}))
+                call.assert_not_called()
+        with patch.dict(module.os.environ,{},clear=True):
+            self.assertFalse(module.review_key_configured({'GEMINI_API_KEY':'[SENSITIVE]'}))
+
+    def test_metadata_errors_never_print_provider_or_secret_response(self):
+        env = {**ENABLED,'VERCEL_TOKEN':'PRIVATE_TOKEN','VERCEL_PROJECT_ID':'prj_fictional',
+               'VERCEL_ORG_ID':'team_fictional'}
+        env.pop('GEMINI_API_KEY')
+        output=io.StringIO()
+        with patch.dict(module.os.environ,env,clear=True),patch.object(module,'fetch_readiness',return_value=BASE),patch.object(module,'urlopen',side_effect=ValueError('PRIVATE_RESPONSE')),redirect_stderr(output):
+            self.assertEqual(module.main([]),2)
+        self.assertNotIn('PRIVATE',output.getvalue())
+
     def test_disabled_legacy_release_avoids_new_probe_or_configuration(self):
         self.assertEqual(self.main(ENV)[::2],(0,0))
 
