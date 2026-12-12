@@ -1,6 +1,7 @@
 """Dashboard entry and reusable Custom Document Package UI contract."""
 from pathlib import Path
 import re
+import json
 import subprocess
 import unittest
 
@@ -14,8 +15,23 @@ WORKER = (ROOT / "service-worker.js").read_text(encoding="utf-8")
 
 class CustomDocumentPackageUiTests(unittest.TestCase):
     def test_dashboard_has_an_always_available_custom_package_entry(self):
-        self.assertIn('onclick="window.hofOpenCustomDocumentPackage?.()"', HTML)
-        self.assertIn("Custom document package", HTML)
+        dashboard = HTML.split('id="agentWorkflowStart"', 1)[1].split('</details>', 1)[0]
+        start = HTML.index('  function renderWorkspace(offers){')
+        workspace = HTML[start:HTML.index('  function rerender(){', start)]
+        script = r"""
+const state = {filter:'all'}, root = {};
+const counts = () => ({}), priorityOffer = () => null, esc = String, money = String;
+const renderSearchResults = () => ({cards:'', summary:'', count:0});
+""" + workspace + r"""
+const empty = renderWorkspace([]);
+const populated = renderWorkspace([{id:'fictional', offer_price:100}]);
+process.stdout.write(JSON.stringify([empty, populated]));
+"""
+        rendered = json.loads(subprocess.run(
+            ['node', '-e', script], check=True, capture_output=True, text=True).stdout)
+        for surface in [dashboard, *rendered]:
+            self.assertIn('onclick="window.hofOpenCustomDocumentPackage?.()"', surface)
+            self.assertIn("Custom document package", surface)
 
     def test_all_transaction_types_load_the_authenticated_shared_contract(self):
         for transaction in ("buyer", "seller", "tenant", "landlord"):

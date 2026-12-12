@@ -3340,6 +3340,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
           <div class="account-actions-row" role="group" aria-label="Common client document" style="margin-top:.55rem;">
             <button class="btn-secondary" type="button" onclick="startAgentSellerListingAgreement()">Prepare a seller listing agreement</button>
             <button class="btn-secondary" type="button" onclick="startAgentBuyerRepresentation()">Prepare a buyer representation agreement</button>
+            <button class="btn-secondary" type="button" onclick="window.hofOpenCustomDocumentPackage?.()">Custom document package</button>
           </div>
           <details data-hof-blueprint-share style="margin-top:1rem;">
             <summary>Build Readiness Blueprint</summary>
@@ -21850,7 +21851,10 @@ function hofSpreadsheetCsvCell(value) {
           <div class="offer-workspace-title">Transaction workspace</div>
           <div class="offer-workspace-sub">Choose a transaction type to begin. Your saved purchase offers and their buyer-side SignWell progress appear here.</div>
         </div>
-        <button class="btn-primary" type="button" onclick="startAccountTransaction()">Choose Transaction</button>
+        <div class="offer-crm-header-actions">
+          <button class="btn-secondary" type="button" onclick="window.hofOpenCustomDocumentPackage?.()">Custom document package</button>
+          <button class="btn-primary" type="button" onclick="startAccountTransaction()">Choose Transaction</button>
+        </div>
       </div>
 
       <div class="offer-launch-grid">
