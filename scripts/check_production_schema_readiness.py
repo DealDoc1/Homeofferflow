@@ -18,11 +18,14 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.check_custom_package_schema_snapshot import compare as compare_custom_package_schema
 from scripts.check_signing_source_schema_snapshot import compare as compare_signing_source_schema
 from scripts.check_disclosure_signing_schema_snapshot import compare as compare_disclosure_signing_schema
+from scripts.check_contract_upload_schema_snapshot import compare as compare_upload_schema
 
 CUSTOM_PACKAGE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/custom_document_package.schema.json"
 SIGNING_SOURCE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/signing_source_reservations.schema.json"
 DISCLOSURE_SIGNING_CONTRACT = REPO_ROOT / "scripts/qa/contracts/disclosure_signing_reservations.schema.json"
 
+
+UPLOAD_CONTRACT = REPO_ROOT / "scripts/contracts/contract_upload.schema.json"
 
 EXPECTED_CONTRACT = "homeofferflow-release-schema-v2"
 URL_KEYS = ("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "VITE_SUPABASE_URL")
@@ -191,6 +194,51 @@ def fetch_readiness(url: str, service_key: str) -> dict:
     return payload
 
 
+def configured_value(name: str, values: dict[str, str]) -> str:
+    return str(os.environ.get(name, values.get(name, '')))
+
+
+def large_uploads_requested(values: dict[str, str]) -> bool:
+    return configured_value('ENABLE_GEMINI_CONTRACT_LARGE_UPLOADS', values) == 'true'
+
+
+def upload_configuration_ready(values: dict[str, str]) -> bool:
+    cleanup_secret = configured_value('CRON_SECRET', values)
+    if (configured_value('ENABLE_GEMINI_CONTRACT_REVIEW', values) != 'true'
+            or not configured_value('GEMINI_API_KEY', values).strip()
+            or len(cleanup_secret) < 32 or any(not 33 <= ord(char) <= 126 for char in cleanup_secret)):
+        return False
+    config = json.loads((REPO_ROOT / 'vercel.json').read_text())
+    if not isinstance(config, dict) or not isinstance(config.get('crons'), list):
+        return False
+    jobs = [row for row in config.get('crons', []) if isinstance(row, dict)
+            and row.get('path') == '/api/ai-offer-review?mode=contract-review-cleanup']
+    return len(jobs) == 1 and jobs[0].get('schedule') == '0 6 * * *'
+
+
+def fetch_upload_readiness(url: str, service_key: str) -> list[str]:
+    request = Request(url.rstrip('/') + '/rest/v1/rpc/hof_contract_upload_schema_snapshot',
+                      data=b'{}', method='POST', headers=request_headers(service_key))
+    with urlopen(request, timeout=30) as response:
+        snapshot = json.load(response)
+    differences = compare_upload_schema(snapshot, json.loads(UPLOAD_CONTRACT.read_text()))
+    if differences:
+        return differences
+    # Storage's own API is authoritative for versioning. Missing catalog columns
+    # or an omitted response field cannot establish that no versions are retained.
+    bucket = Request(url.rstrip('/') + '/storage/v1/bucket/contract-review-uploads',
+                     method='GET', headers=request_headers(service_key))
+    with urlopen(bucket, timeout=30) as response:
+        metadata = json.load(response)
+    if (not isinstance(metadata, dict) or metadata.get('id') != 'contract-review-uploads'
+            or metadata.get('public') is not False or type(metadata.get('file_size_limit')) is not int
+            or metadata['file_size_limit'] != 20971520 or metadata.get('allowed_mime_types') != ['application/pdf']):
+        return ['storage_bucket_configuration']
+    if metadata.get('versioning_status') != 'DISABLED':
+        return ['storage_versioning_unverified']
+    return []
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", type=Path)
@@ -229,6 +277,18 @@ def main(argv=None) -> int:
         )
         return 1
 
+    if large_uploads_requested(file_values):
+        try:
+            if not upload_configuration_ready(file_values):
+                print('Production schema check blocked: large uploads require review configuration, CRON_SECRET and the existing cleanup schedule', file=sys.stderr)
+                return 2
+            differences = fetch_upload_readiness(url, service_key)
+        except (HTTPError, URLError, OSError, ValueError, TypeError, json.JSONDecodeError):
+            print('Production schema check blocked: large-upload storage/schema could not be verified', file=sys.stderr)
+            return 2
+        if differences:
+            print('Production schema check blocked: large uploads differ: ' + ', '.join(differences), file=sys.stderr)
+            return 1
     print(f"Production Supabase schema is ready ({EXPECTED_CONTRACT}).")
     return 0
 

@@ -1,15 +1,17 @@
 """One structured Gemini review of a Texas residential resale PDF."""
 
 import base64
+from copy import deepcopy
 from io import BytesIO
 import json
 
 import httpx
 from pypdf import PdfReader
+from lib import contract_offer_terms
 
-# Raw uploads stay below the hosting request limit; page/output limits stay fixed.
+# Raw uploads stay below the hosting request limit; output stays bounded; page allowance includes ordinary attachment packets.
 MAX_PDF_BYTES = 3 * 1024 * 1024
-MAX_PDF_PAGES = 25
+MAX_PDF_PAGES = 100
 REVIEW_MODEL = "gemini-3.1-flash-lite"
 CHECK_LABELS = {
     "water": "Water disclosure (§7I)",
@@ -115,24 +117,32 @@ def _layout_evidence(body):
             + json.dumps(excerpts, ensure_ascii=False))
 
 
-def review_request(body):
+def review_request(body, *, include_offer_terms=False):
     """Build exactly the content counted and submitted for one review."""
+    if type(include_offer_terms) is not bool:
+        raise ValueError('Choose a supported contract review version.')
+    schema=deepcopy(RESPONSE_SCHEMA) if include_offer_terms else RESPONSE_SCHEMA
+    if include_offer_terms:
+        schema['properties']['offerTerms']=contract_offer_terms.TERM_SCHEMA
+        schema['required'].append('offerTerms')
     return {
-        'systemInstruction': {'parts': [{'text': REVIEW_INSTRUCTIONS}]},
+        'systemInstruction': {'parts': [{'text': REVIEW_INSTRUCTIONS + (contract_offer_terms.instructions() if include_offer_terms else '')}]},
         'contents': [{'parts': [{'inlineData': {
             'mimeType': 'application/pdf', 'data': base64.b64encode(body).decode('ascii')
         }}, {'text': 'Review this PDF using the checklist.' + _layout_evidence(body)}]}],
         'generationConfig': {
-            'temperature': 0.1, 'maxOutputTokens': 1600,
+            'temperature': 0.1, 'maxOutputTokens': 3200 if include_offer_terms else 1600,
             'thinkingConfig': {'thinkingLevel': 'MINIMAL'},
-            'responseMimeType': 'application/json', 'responseSchema': RESPONSE_SCHEMA,
+            'responseMimeType': 'application/json', 'responseSchema': schema,
         },
     }
 
 
-def pdf_page_count(body):
-    if not body.startswith(b"%PDF-") or len(body) > MAX_PDF_BYTES:
-        raise ValueError("Choose a valid PDF up to 3 MB.")
+def pdf_page_count(body, *, max_bytes=MAX_PDF_BYTES):
+    if type(max_bytes) is not int or max_bytes not in {MAX_PDF_BYTES, 20 * 1024 * 1024}:
+        raise ValueError("Invalid PDF review allowance.")
+    if not body.startswith(b"%PDF-") or len(body) > max_bytes:
+        raise ValueError(f"Choose a valid PDF up to {max_bytes // (1024 * 1024)} MB.")
     try:
         reader = PdfReader(BytesIO(body))
         if reader.is_encrypted:
@@ -171,11 +181,33 @@ def _normalize_review(result, page_count):
     return {"form": form, "pageCount": page_count, "checks": [checks[key] for key in CHECK_LABELS]}
 
 
-def review_pdf(body, page_count, *, api_key):
+class ReviewBudgetExceeded(ValueError):
+    pass
+
+
+def review_pdf(body, page_count, *, api_key, max_input_tokens=None, include_offer_terms=False):
+    if include_offer_terms and max_input_tokens is None:
+        max_input_tokens=100_000
+    packet = review_request(body, include_offer_terms=include_offer_terms)
+    if max_input_tokens is not None:
+        if type(max_input_tokens) is not int or not 1 <= max_input_tokens <= 100_000:
+            raise ValueError("Invalid review input allowance.")
+        counted = httpx.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{REVIEW_MODEL}:countTokens",
+            headers={"x-goog-api-key": api_key},
+            json={'generateContentRequest': {'model': 'models/' + REVIEW_MODEL, **packet}},
+            timeout=15.0,
+        )
+        counted.raise_for_status()
+        tokens = counted.json().get('totalTokens')
+        if type(tokens) is not int or tokens < 1:
+            raise ValueError("The review input allowance could not be confirmed.")
+        if tokens > max_input_tokens:
+            raise ReviewBudgetExceeded("This PDF exceeds the review input allowance. Choose the contract and relevant attachment pages.")
     response = httpx.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{REVIEW_MODEL}:generateContent",
         headers={"x-goog-api-key": api_key},
-        json=review_request(body),
+        json=packet,
         timeout=35.0,
     )
     response.raise_for_status()
@@ -184,4 +216,13 @@ def review_pdf(body, page_count, *, api_key):
         raise ValueError("Incomplete review")
     parts = candidate["content"]["parts"]
     review = json.loads("".join(part["text"] for part in parts if not part.get("thought")))
-    return _normalize_review(review, page_count)
+    result=_normalize_review(review, page_count)
+    if include_offer_terms:
+        rows=review.get('offerTerms')
+        if result['form']=='texas_resale':
+            result['offerTerms']=contract_offer_terms.normalize_candidates(rows,page_count)
+        elif rows!=[]:
+            raise ValueError('Unsupported PDFs cannot supply offer term candidates.')
+        else:
+            result['offerTerms']=[]
+    return result

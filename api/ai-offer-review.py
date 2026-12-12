@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import os
 import uuid
 import json
@@ -8,7 +9,7 @@ from datetime import datetime, timezone
 
 import httpx
 
-from lib import contract_ai_review
+from lib import contract_ai_review, contract_review_uploads, contract_offer_terms
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
@@ -158,7 +159,7 @@ def _json_response(handler, status, payload):
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Access-Control-Allow-Origin", "*")
     handler.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-    handler.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-HOF-Contract-Consent")
+    handler.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-HOF-Contract-Consent, X-HOF-Contract-Term-Review")
     handler.send_header("Cache-Control", "no-store")
     handler.end_headers()
     handler.wfile.write(body)
@@ -376,7 +377,9 @@ def _infer_market_leverage(offer, property_context=None):
     }
 
 
-def _days_until(date_text):
+def _days_until(date_text, *, as_of=None):
+    if as_of is not None:
+        return (datetime.fromisoformat(str(date_text)).date()-datetime.strptime(as_of,"%Y-%m-%d").date()).days
     if not date_text:
         return 0
     try:
@@ -391,7 +394,7 @@ def _days_until(date_text):
             return 0
 
 
-def _rules_fallback(offer, property_context=None):
+def _rules_fallback(offer, property_context=None, *, as_of=None):
     property_context = property_context or {}
     price = _safe_number(offer.get("offerPrice"))
     list_price = _safe_number(offer.get("listPrice") or property_context.get("listPrice"))
@@ -413,7 +416,7 @@ def _rules_fallback(offer, property_context=None):
     lead = str(offer.get("leadBuiltBefore1978") or "").lower()
     city = _safe_text(offer.get("city"), 80)
     county = _safe_text(offer.get("county"), 80)
-    closing_days = _days_until(offer.get("closingDate"))
+    closing_days = _days_until(offer.get("closingDate")) if as_of is None else _days_until(offer.get("closingDate"), as_of=as_of)
 
     leverage = _infer_market_leverage(offer, property_context)
     market_label = leverage["label"]
@@ -470,7 +473,11 @@ def _rules_fallback(offer, property_context=None):
         risks.append("Earnest money is missing.")
         score -= 10
 
-    if option_days:
+    explicit_zero_option = str(offer.get("optionDays", "")).strip() == "0"
+    if explicit_zero_option:
+        strengths.append("A stated zero-day option period improves seller certainty; verify the agreed termination rights.")
+        score += 12
+    elif option_days:
         if option_days <= 3:
             strengths.append("Very short option period is strongly seller-friendly if inspections can be completed quickly.")
             score += 12
@@ -501,7 +508,7 @@ def _rules_fallback(offer, property_context=None):
         score += 2
     elif option_fee > 0:
         strengths.append("Option fee is present.")
-    else:
+    elif not explicit_zero_option:
         risks.append("Option fee is missing.")
         score -= 4
 
@@ -515,6 +522,9 @@ def _rules_fallback(offer, property_context=None):
     elif financing in {"fha", "va", "usda"}:
         risks.append("Government-backed financing may add appraisal or property-condition sensitivity.")
         score += 2
+    elif financing in {"assumption", "seller_financing"}:
+        risks.append("This financing arrangement needs a closer review of approval and closing certainty.")
+        score -= 7
     else:
         risks.append("Financing type is missing or unclear.")
         score -= 7
@@ -601,7 +611,7 @@ def _rules_fallback(offer, property_context=None):
         "contractQuality": _clamp_score(82 + min(8, len(strengths)) - min(16, len(risks) * 2)),
         "competitiveness": score,
         "closingCertainty": _clamp_score(70 + (18 if financing == "cash" else 8 if financing == "conventional" else 0) + (8 if sale_contingency == "no" else 0) - (22 if sale_contingency == "yes" else 0) - (4 if concessions else 0) + (5 if closing_days and closing_days <= 30 else 0)),
-        "buyerProtection": _clamp_score(82 + (6 if option_days and option_days >= 7 else 0) - (10 if appraisal == "waiver" else 0) - (5 if as_is == "yes" else 0) - (8 if option_days and option_days <= 3 else 0)),
+        "buyerProtection": _clamp_score(82 + (6 if option_days and option_days >= 7 else 0) - (10 if appraisal == "waiver" else 0) - (5 if as_is == "yes" else 0) - (8 if explicit_zero_option or option_days and option_days <= 3 else 0)),
         "marketFit": _clamp_score((60 + leverage["score"] + (8 if score >= 80 else 0)) if has_market_evidence else max(68, min(82, score - 6)))
     }
     return {
@@ -779,9 +789,10 @@ def _contract_review_role(user_id):
                 and rows[0].get("role") in CONTRACT_REVIEW_ROLES)
 
 
-def _contract_review_allowance(user_id):
+def _contract_review_allowance(user_id, *, upload=False):
     for scope, limit in ((user_id, 4), ("workspace-wide", 30)):
-        key = hashlib.sha256(f"contract-review-v1:{scope}".encode()).hexdigest()
+        prefix = "contract-upload-v1" if upload else "contract-review-v1"
+        key = hashlib.sha256(f"{prefix}:{scope}".encode()).hexdigest()
         response = httpx.post(
             f"{SUPABASE_URL}/rest/v1/rpc/hof_consume_ai_offer_review_rate_limit",
             headers=_service_headers(), json={"p_key": key, "p_limit": limit}, timeout=8.0,
@@ -793,6 +804,94 @@ def _contract_review_allowance(user_id):
         if not allowed:
             return False
     return True
+
+
+def _large_contract_uploads_enabled():
+    return (os.environ.get('ENABLE_GEMINI_CONTRACT_LARGE_UPLOADS') == 'true'
+            and len(os.environ.get('CRON_SECRET', '').strip()) >= 32)
+
+
+def _contract_terms_enabled():
+    return (os.environ.get('ENABLE_GEMINI_CONTRACT_TERM_REVIEW') == 'true'
+            and len(SUPABASE_SERVICE_ROLE_KEY) >= 20)
+
+
+def _review_contract_pdf(user_id, body, pages, *, include_offer_terms=False, **kwargs):
+    if not include_offer_terms:
+        return contract_ai_review.review_pdf(body, pages, **kwargs)
+    if not _contract_terms_enabled():
+        raise ValueError('PDF term review is unavailable right now.')
+    value = contract_ai_review.review_pdf(body, pages, include_offer_terms=True, **kwargs)
+    candidates = value.pop('offerTerms')
+    if value['form'] == 'texas_resale':
+        value['contractTermReviewVersion'] = 1
+        value['termReview'] = contract_offer_terms.issue_review(user_id, body, candidates, SUPABASE_SERVICE_ROLE_KEY)
+    return value
+
+
+def _contract_upload_store():
+    return contract_review_uploads.ContractReviewUploads(SUPABASE_URL, _service_headers())
+
+
+def _contract_upload_json(request, user_id, *, include_offer_terms=False):
+    if not _large_contract_uploads_enabled() and not _contract_terms_enabled():
+        return _json_response(request, 503, {'error': 'Larger contract uploads are unavailable right now.'})
+    try:
+        length = int(request.headers.get('Content-Length', '0'))
+        if not 1 <= length <= contract_review_uploads.MAX_JSON_BYTES:
+            raise ValueError()
+        raw = request.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError()
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError()
+        if data.get('action') == 'score_uploaded_terms':
+            if not _contract_terms_enabled():
+                return _json_response(request, 503, {'error': 'PDF term scoring is unavailable right now.'})
+            try:
+                result = contract_offer_terms.score_confirmed(user_id, data, SUPABASE_SERVICE_ROLE_KEY, _rules_fallback)
+            except ValueError as exc:
+                return _json_response(request, 400, {'error': str(exc)[:300]})
+            return _json_response(request, 200, result)
+        if (data.get('action') not in contract_review_uploads.ACTIONS
+                or type(data.get('contractUploadVersion')) is not int or data['contractUploadVersion'] != 1):
+            raise ValueError()
+        if not _large_contract_uploads_enabled():
+            return _json_response(request, 503, {'error': 'Larger contract uploads are unavailable right now.'})
+    except (ValueError, TypeError, UnicodeDecodeError):
+        return _json_response(request, 400, {'error': 'Choose a valid contract upload request.'})
+    store = _contract_upload_store()
+    try:
+        if data['action'] == 'prepare_upload':
+            contract_review_uploads.validate_prepare(data)
+            if not _contract_review_allowance(user_id, upload=True):
+                return _json_response(request, 429, {'error': 'The contract upload limit was reached. Try again later.'})
+            result = store.prepare(user_id, data)
+        elif data['action'] == 'discard_upload':
+            result = store.discard(user_id, data)
+        else:
+            result = store.review(user_id, data, page_count=contract_ai_review.pdf_page_count,
+                allowance=_contract_review_allowance, review_pdf=lambda body,pages,**kwargs: _review_contract_pdf(user_id,body,pages,include_offer_terms=include_offer_terms,**kwargs),
+                api_key=os.environ['GEMINI_API_KEY'].strip())
+    except contract_ai_review.ReviewBudgetExceeded as exc:
+        return _json_response(request, 413, {'error': str(exc)})
+    except contract_review_uploads.UploadError as exc:
+        return _json_response(request, exc.status, {'error': str(exc)})
+    except Exception:
+        return _json_response(request, 503, {'error': 'The contract upload or review could not be confirmed. No automatic retry was sent.'})
+    return _json_response(request, 200, result)
+
+
+def _contract_upload_cleanup(request):
+    secret = os.environ.get('CRON_SECRET', '').strip()
+    if len(secret) < 32 or not hmac.compare_digest(request.headers.get('Authorization', '').encode('utf-8'), ('Bearer ' + secret).encode('utf-8')):
+        return _json_response(request, 401, {'error': 'Cleanup authorization is required.'})
+    try:
+        removed = _contract_upload_store().cleanup()
+    except Exception:
+        return _json_response(request, 503, {'error': 'Contract upload cleanup could not be confirmed.'})
+    return _json_response(request, 200, {'removed': removed})
 
 
 def _uploaded_contract_review(request, *, status_only=False):
@@ -807,10 +906,19 @@ def _uploaded_contract_review(request, *, status_only=False):
         if not _contract_review_role(user_id):
             return send(403, {"error": "An agent account is required to review a contract."})
         if status_only:
-            return send(200, {"available": True})
+            return send(200, {"available": True, **({"contractTermReviewVersion": 1} if _contract_terms_enabled() else {}), **({"contractUploadVersion": 1, "maxPdfBytes": contract_review_uploads.MAX_BYTES, "directMaxPdfBytes": contract_ai_review.MAX_PDF_BYTES, "maxPdfPages": contract_ai_review.MAX_PDF_PAGES} if _large_contract_uploads_enabled() else {})})
         if request.headers.get("X-HOF-Contract-Consent") != "true":
             return send(400, {"error": "Confirm permission to share this PDF with Gemini."})
-        if request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/pdf":
+        term_version = request.headers.get('X-HOF-Contract-Term-Review')
+        if term_version not in {None, '1'}:
+            return send(400, {'error': 'Choose a supported PDF term review version.'})
+        include_offer_terms = term_version == '1'
+        if include_offer_terms and not _contract_terms_enabled():
+            return send(409, {'error': 'PDF term review is unavailable. Reopen the review workspace before continuing.'})
+        content_type = request.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        if content_type == 'application/json':
+            return _contract_upload_json(request, user_id, include_offer_terms=include_offer_terms)
+        if content_type != "application/pdf":
             return send(415, {"error": "Choose a PDF to review."})
         try:
             length = int(request.headers.get("Content-Length", "0"))
@@ -827,9 +935,11 @@ def _uploaded_contract_review(request, *, status_only=False):
             return send(400, {"error": str(exc)})
         if not _contract_review_allowance(user_id):
             return send(429, {"error": "The contract review limit was reached. Try again later."})
-        result = contract_ai_review.review_pdf(
-            body, pages, api_key=os.environ["GEMINI_API_KEY"].strip()
+        result = _review_contract_pdf(
+            user_id, body, pages, include_offer_terms=include_offer_terms, api_key=os.environ["GEMINI_API_KEY"].strip()
         )
+    except contract_ai_review.ReviewBudgetExceeded as exc:
+        return send(413, {"error": str(exc)})
     except Exception:
         return send(503, {"error": "The contract review could not finish. Try again later."})
     return send(200, result)
@@ -837,6 +947,8 @@ def _uploaded_contract_review(request, *, status_only=False):
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.partition("?")[2] == 'mode=contract-review-cleanup':
+            return _contract_upload_cleanup(self)
         if self.path.partition("?")[2] == CONTRACT_REVIEW_QUERY:
             return _uploaded_contract_review(self, status_only=True)
         return self.send_error(501, "Unsupported method")
@@ -845,7 +957,7 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-HOF-Contract-Consent")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-HOF-Contract-Consent, X-HOF-Contract-Term-Review")
         self.end_headers()
 
     def do_POST(self):
