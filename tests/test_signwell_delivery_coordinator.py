@@ -4,7 +4,7 @@ import unittest
 
 from lib.signwell_delivery import (
     DeliveryMismatch, DeliveryPending, DeliveryUnsent, SendRejected,
-    FINGERPRINT_KEY, deliver_verified_document,
+    FINGERPRINT_KEY, deliver_verified_document, document_state,
 )
 
 
@@ -86,6 +86,27 @@ class Store:
             matches=lambda doc, fields, recipients: doc['fields'] == fields and doc['recipients'] == recipients,
             clock=lambda: self.now,
         )
+
+
+class PendingDocumentStateTests(unittest.TestCase):
+    def test_pending_requires_explicit_recipient_progress(self):
+        for recipients in (None, [], {}, 'signed', [None], [{'status': 'pending'}],
+                           [{'status': 'awaiting_signature'}], [{'status': True}],
+                           [{'embedded_signing_url': 'https://example.test/sign'}],
+                           [{'role': 'copy_only', 'status': 'signed'}]):
+            with self.subTest(recipients=recipients):
+                self.assertEqual(document_state({'status': 'pending', 'recipients': recipients}), '')
+
+    def test_pending_preserves_real_in_progress_signing(self):
+        for field in ('recipients', 'signers'):
+            for progress in ('viewed', 'signed', 'completed', 'complete', ' Signed '):
+                with self.subTest(field=field, progress=progress):
+                    self.assertEqual(document_state({'status': 'Pending', field: [
+                        {'status': 'awaiting_signature'}, {'status': progress}]}), 'sent')
+
+    def test_recipient_progress_cannot_override_an_explicit_draft(self):
+        self.assertEqual(document_state({'status': 'draft', 'recipients': [{'status': 'signed'}]}), 'draft')
+        self.assertEqual(document_state({'status': 'completed'}), 'signed')
 
 
 class SignwellDeliveryCoordinatorTests(unittest.IsolatedAsyncioTestCase):
@@ -272,6 +293,47 @@ class SignwellDeliveryCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         await self.store.operation()
         self.assertEqual(self.store.calls.count('inspect:doc-1'), 2)
         self.assertEqual(self.store.calls.count('send:doc-1'), 1)
+
+    async def test_pending_send_response_verifies_same_document_before_claiming_sent(self):
+        self.store.send_result = {'id': 'doc-1', 'status': 'pending'}
+        result = await self.store.operation()
+        self.assertEqual(result['state'], 'sent')
+        self.assertEqual(self.store.calls.count('inspect:doc-1'), 2)
+        self.assertEqual(self.store.calls.count('send:doc-1'), 1)
+
+    async def test_pending_after_send_keeps_identity_without_success_or_repeat(self):
+        for error in (None, TimeoutError(), SendRejected(422)):
+            with self.subTest(error=type(error).__name__):
+                self.store = Store()
+                self.store.after_send = 'pending'
+                self.store.send_error = error
+                with self.assertRaises(DeliveryPending):
+                    await self.store.operation()
+                self.store.now += 121
+                with self.assertRaises(DeliveryPending):
+                    await self.store.operation()
+                self.assertEqual(self.store.record['document_id'], 'doc-1')
+                self.assertEqual(self.store.record['journal']['phase'], 'sending')
+                self.assertEqual(self.store.record['status'], 'draft')
+                self.assertEqual(self.store.calls.count('create'), 1)
+                self.assertEqual(self.store.calls.count('send:doc-1'), 1)
+                self.assertNotIn('finish:doc-1', self.store.calls)
+
+    async def test_pending_before_send_does_not_send_and_real_progress_recovers_without_send(self):
+        self.store.inspect_error = TimeoutError()
+        with self.assertRaises(DeliveryPending):
+            await self.store.operation()
+        self.store.inspect_error = None
+        document = self.store.documents['doc-1']
+        document['status'] = 'pending'
+        with self.assertRaises(DeliveryPending):
+            await self.store.operation()
+        self.assertNotIn('send:doc-1', self.store.calls)
+        document['recipients'][0]['status'] = 'signed'
+        result = await self.store.operation()
+        self.assertEqual(result['state'], 'sent')
+        self.assertEqual(self.store.calls.count('create'), 1)
+        self.assertNotIn('send:doc-1', self.store.calls)
 
 
 if __name__ == '__main__':

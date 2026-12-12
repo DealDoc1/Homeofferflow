@@ -78,6 +78,28 @@ test('only exact precached public shell assets fall back on network failure', as
   await assert.rejects(request('/assets/pwa-share-target.js'), /offline/);
 });
 
+test('the package script requested by the dashboard remains usable offline without caching account data', async () => {
+  const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
+  const asset = html.match(/<script src="([^"]*agent-custom-document-package\.js[^"]*)"/)?.[1];
+  assert.ok(asset, 'dashboard loads the package workflow');
+  const { caches, listeners } = await activateWith({}, async () => { throw new Error('offline'); });
+  await (await caches.open(CURRENT_SHELL)).put(asset, new ResponseFixture('package workflow', 'text/javascript'));
+  const request = (path, headers = new Map()) => {
+    let response;
+    listeners.fetch({
+      request: {method: 'GET', mode: 'no-cors', url: 'https://homeofferflow.com' + path, headers},
+      respondWith: promise => { response = promise; },
+    });
+    return response;
+  };
+  assert.equal((await request(asset)).body, 'package workflow');
+  assert.equal(request(asset + '&unrecognized=1'), undefined);
+  assert.equal(request('/api/admin-dashboard?action=get_agent_document_package_draft'), undefined);
+  for (const name of ['Authorization', 'Range']) {
+    assert.equal(request(asset, new Map([[name, 'fixture']])), undefined);
+  }
+});
+
 test('navigation copies public HTML before asynchronous cache access', async () => {
   const page = new ResponseFixture('public agent page');
   const clone = page.clone.bind(page);

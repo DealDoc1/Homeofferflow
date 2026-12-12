@@ -139,3 +139,21 @@ class BuyerQASendDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(receipt['http_status'], 422)
         self.assertEqual(receipt['send_rejection']['fields'], ['recipients'])
         self.assertNotIn('private@example.test', json.dumps(receipt))
+
+
+class BuyerQASendStateReceiptTests(unittest.IsolatedAsyncioTestCase):
+    async def test_state_rejection_is_saved_without_another_send_or_retry_permission(self):
+        _, payload = specimens()
+        document = {**deepcopy(payload),'id':DOCUMENT_ID,'status':'draft'}
+        client = AsyncMock();client.get.return_value = response(200,document)
+        client.post.return_value = response(422,{'errors':{'send':["The document you're trying to send isn't draft"]}})
+        receipt = {'document_id':DOCUMENT_ID}
+        with patch.object(MODULE,'_patch',AsyncMock()) as checkpoint,patch.object(MODULE,'SIGNWELL_API_KEY','fictional-key'):
+            await MODULE._verify_and_send_fixed_qa_draft(client,'fictional-run',receipt,payload)
+        client.post.assert_awaited_once()
+        self.assertEqual(receipt['phase'],'unconfirmed')
+        self.assertEqual(receipt['document_id'],DOCUMENT_ID)
+        self.assertEqual(receipt['send_rejection']['send_state_reasons'],['document_not_draft'])
+        self.assertNotIn('retry',receipt)
+        self.assertNotIn("The document you're",json.dumps(receipt))
+        self.assertEqual(checkpoint.await_count,2)

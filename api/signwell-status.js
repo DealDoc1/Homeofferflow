@@ -77,7 +77,7 @@ function cleanStatusLabel(status) {
   if (['sent', 'shared', 'awaiting buyer signature', 'awaiting signature', 'awaiting signatures'].includes(compact)) return 'Awaiting Buyer Signature';
   if (compact === 'viewed') return 'Viewed';
   // SignWell's document_signed event concerns one signer, not the packet.
-  if (['signed', 'pending', 'in progress', 'partial', 'partially signed'].includes(compact)) return 'Partially Signed';
+  if (['signed', 'in progress', 'partial', 'partially signed'].includes(compact)) return 'Partially Signed';
   if (compact === 'declined') return 'Declined';
   if (compact === 'expired') return 'Expired';
   if (['canceled', 'cancelled'].includes(compact)) return 'Cancelled';
@@ -113,6 +113,16 @@ function extractDocumentStatus(document = {}) {
     document.data?.document_status ||
     '';
 
+  if (String(rawStatus).trim().toLowerCase() === 'pending') {
+    // Pending also occurs before dispatch (for example, provider spam holds).
+    // Require actual recipient progress, never a generated signing URL.
+    const progressed = extractRecipientStatuses(document, true).some(recipient => {
+      const role = String(recipient.role || '').trim().toLowerCase().replace(/[_\s-]+/g, ' ');
+      return !['cc', 'copy', 'carbon copy', 'copy only', 'cc only'].includes(role) &&
+        ['viewed', 'signed', 'completed', 'complete'].includes(String(recipient.status || '').trim().toLowerCase());
+    });
+    return progressed ? 'Partially Signed' : '';
+  }
   return cleanStatusLabel(rawStatus);
 }
 
@@ -239,6 +249,17 @@ async function getSellerDisclosureForUser(draftId, user, forPurchase = false) {
   return draft;
 }
 
+async function getCustomDocumentPackageForUser(packageId, user) {
+  if (!packageId) throw new Error('Missing custom package ID.');
+  const rows = await supabaseRequest(
+    `hof_custom_document_packages?id=eq.${encodeURIComponent(packageId)}&agent_user_id=eq.${encodeURIComponent(user.id)}&select=id,agent_user_id,signwell_document_id,status,signwell_status,updated_at,sent_at,signed_at`,
+    { method: 'GET' }
+  );
+  const packet = Array.isArray(rows) ? rows[0] : null;
+  if (!packet) throw new Error('Custom document package not found or access denied.');
+  return packet;
+}
+
 function disclosurePropertyMatches(saved, offer = {}) {
   const normalize = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}_]+/gu, ' ').trim();
   const address = String(offer.address || '').trim();
@@ -283,14 +304,20 @@ async function getSignWellDocument(documentId) {
     }
   });
 
-  const text = await response.text().catch(() => '');
-  const data = text ? JSON.parse(text) : {};
-
   if (!response.ok) {
-    throw new Error(`SignWell status lookup failed ${response.status}: ${text.slice(0, 1000)}`);
+    const error = new Error('We couldn’t load the signature status right now. Please try again.');
+    error.statusCode = 502;
+    throw error;
   }
 
-  return data;
+  try {
+    const text = await response.text().catch(() => '');
+    return text ? JSON.parse(text) : {};
+  } catch (_) {
+    const error = new Error('The signing service returned an unreadable status. Your saved status has not changed. Please try again.');
+    error.statusCode = 502;
+    throw error;
+  }
 }
 
 async function getCompletedSignWellPdf(documentId) {
@@ -300,8 +327,9 @@ async function getCompletedSignWellPdf(documentId) {
     { method: 'GET', headers: { 'X-Api-Key': SIGNWELL_API_KEY } }
   );
   if (!response.ok) {
-    const text = await response.text().catch(() => '');
-    throw new Error(`Completed PDF is not available yet (${response.status}): ${text.slice(0, 300)}`);
+    const error = new Error('The completed document is not ready to download. Refresh its status and try again.');
+    error.statusCode = 502;
+    throw error;
   }
   return Buffer.from(await response.arrayBuffer());
 }
@@ -480,6 +508,29 @@ async function updateSellerDisclosureStatus(draft, status, documentId, user) {
   return confirmSignatureRefresh(updateRows, draft);
 }
 
+async function updateCustomDocumentPackageStatus(packet, status, documentId, user) {
+  const now = new Date().toISOString();
+  const cleanSignwellStatus = cleanStatusLabel(status);
+  const packageStatus = safeStandaloneStatus(cleanSignwellStatus);
+  const updatePayload = {
+    signwell_status: cleanSignwellStatus,
+    status: packageStatus,
+    updated_at: now
+  };
+  if (['sent', 'signed'].includes(packageStatus) && !packet.sent_at) updatePayload.sent_at = now;
+  if (packageStatus === 'signed' && !packet.signed_at) updatePayload.signed_at = now;
+
+  const updateRows = await supabaseRequest(
+    `hof_custom_document_packages?id=eq.${encodeURIComponent(packet.id)}&agent_user_id=eq.${encodeURIComponent(user.id)}${signatureRefreshGuard(packet, packageStatus)}&select=id,agent_user_id,signwell_status,status,updated_at,sent_at,signed_at`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify(updatePayload)
+    }
+  );
+  return confirmSignatureRefresh(updateRows, packet);
+}
+
 module.exports = async (req, res) => {
   res.setHeader?.('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') {
@@ -498,24 +549,31 @@ module.exports = async (req, res) => {
     const offerId = body.offerId || body.offer_id || '';
     const agreementId = body.agreementId || body.agreement_id || '';
     const sellerDisclosureId = body.sellerDisclosureId || body.seller_disclosure_id || '';
+    const customDocumentPackageId = body.customDocumentPackageId || body.custom_document_package_id || '';
     const downloadCompletedPdf = body.action === 'download_completed_pdf';
     const preparePurchase = body.action === 'prepare_purchase_disclosure';
-    const requestedPackets = [offerId, agreementId, sellerDisclosureId].filter(Boolean);
+    const requestedPackets = [offerId, agreementId, sellerDisclosureId, customDocumentPackageId].filter(Boolean);
     if (!requestedPackets.length) throw new Error('Missing packet ID.');
     if (requestedPackets.length > 1) throw new Error('Choose one packet to refresh.');
 
     const isStandaloneAgreement = Boolean(agreementId);
     const isSellerDisclosure = Boolean(sellerDisclosureId);
+    const isCustomDocumentPackage = Boolean(customDocumentPackageId);
     if (compactResponse && (!offerId || downloadCompletedPdf || preparePurchase)) {
       throw new Error('Choose an offer to check signing status.');
     }
     if (preparePurchase && !isSellerDisclosure) throw new Error('Choose a signed seller disclosure.');
+    if (isCustomDocumentPackage && body.action && !['refresh_status', 'download_completed_pdf'].includes(body.action)) {
+      throw new Error('Choose a valid custom package status action.');
+    }
     const packet = isSellerDisclosure
       ? await getSellerDisclosureForUser(sellerDisclosureId, user, preparePurchase)
       : isStandaloneAgreement
         ? await getStandaloneAgreementForUser(agreementId, user)
-        : await getOfferForUser(offerId, user);
-    const packetData = isSellerDisclosure
+        : isCustomDocumentPackage
+          ? await getCustomDocumentPackageForUser(customDocumentPackageId, user)
+          : await getOfferForUser(offerId, user);
+    const packetData = isSellerDisclosure || isCustomDocumentPackage
       ? {}
       : parseJsonObject(isStandaloneAgreement ? packet.agreement_data : packet.offer_data);
 
@@ -545,7 +603,10 @@ module.exports = async (req, res) => {
       }
       const pdf = await getCompletedSignWellPdf(documentId);
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${isSellerDisclosure ? 'homeofferflow-signed-seller-disclosure.pdf' : 'homeofferflow-completed-signwell-packet.pdf'}"`);
+      const filename = isSellerDisclosure ? 'homeofferflow-signed-seller-disclosure.pdf'
+        : isCustomDocumentPackage ? 'homeofferflow-completed-custom-document-package.pdf'
+          : 'homeofferflow-completed-signwell-packet.pdf';
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Cache-Control', 'private, no-store');
       return res.status(200).send(pdf);
     }
@@ -553,7 +614,9 @@ module.exports = async (req, res) => {
       ? await updateSellerDisclosureStatus(packet, status, documentId, user)
       : isStandaloneAgreement
         ? await updateStandaloneAgreementStatus(packet, status, documentId, document, user)
-        : await updateOfferStatus(packet, status, documentId, document, user);
+        : isCustomDocumentPackage
+          ? await updateCustomDocumentPackageStatus(packet, status, documentId, user)
+          : await updateOfferStatus(packet, status, documentId, document, user);
 
     if (compactResponse) {
       const currentStatus = cleanStatusLabel(status);
@@ -569,14 +632,16 @@ module.exports = async (req, res) => {
 
     return json(res, 200, {
       ok: true,
-      offerId: isStandaloneAgreement || isSellerDisclosure ? null : packet.id,
+      offerId: isStandaloneAgreement || isSellerDisclosure || isCustomDocumentPackage ? null : packet.id,
       agreementId: isStandaloneAgreement ? packet.id : null,
       sellerDisclosureId: isSellerDisclosure ? packet.id : null,
-      documentId,
+      customDocumentPackageId: isCustomDocumentPackage ? packet.id : null,
+      documentId: isCustomDocumentPackage ? null : documentId,
       status: cleanStatusLabel(status),
-      updatedOffer: isStandaloneAgreement || isSellerDisclosure ? null : updatedPacket,
+      updatedOffer: isStandaloneAgreement || isSellerDisclosure || isCustomDocumentPackage ? null : updatedPacket,
       updatedAgreement: isStandaloneAgreement ? updatedPacket : null,
       updatedSellerDisclosure: isSellerDisclosure ? updatedPacket : null,
+      updatedCustomDocumentPackage: isCustomDocumentPackage ? updatedPacket : null,
       signwellStatusRaw: document.status || document.document_status || null,
       recipientStatuses: extractRecipientStatuses(document)
     });
@@ -589,7 +654,7 @@ module.exports = async (req, res) => {
       return json(res, statusCode, {error});
     }
     console.error('SignWell status refresh failed:', err);
-    return json(res, err?.statusCode === 409 ? 409 : 400, {
+    return json(res, [401, 409, 502, 503].includes(err?.statusCode) ? err.statusCode : 400, {
       error: err?.message || 'SignWell status refresh failed.'
     });
   }

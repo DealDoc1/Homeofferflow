@@ -1,0 +1,25 @@
+{
+  "applied": false,
+  "migrations": [
+    {
+      "order": 1,
+      "path": "supabase/migrations/20261023231729_custom_document_packages.sql",
+      "sha256": "82e633bc826a20f91e15a6931d7a56038fb15d252be7c66ab93159d6ff68174e"
+    },
+    {
+      "order": 2,
+      "path": "supabase/migrations/20261205021444_custom_document_package_schema_snapshot.sql",
+      "sha256": "55eb891bd4b482eba456871fdd1ac7e278bbfd177de592cabfe7bf3edd1907d5"
+    },
+    {
+      "order": 3,
+      "path": "supabase/migrations/20261205030135_signing_source_reservations.sql",
+      "sha256": "b75216d69e20bf49ff44c425a9681f718da528cccd518a2b1e62200c2febfb5f"
+    },
+    {
+      "order": 4,
+      "path": "supabase/migrations/20261206053319_disclosure_signing_reservations.sql",
+      "sha256": "fa0b41c39d4f5c61d0f94231877f9c81c19954f32fe7bb4a171823217b5d4398"
+    }
+  ]
+}

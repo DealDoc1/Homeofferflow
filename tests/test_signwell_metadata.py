@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from lib.signwell_metadata import provider_payload
 from lib.signwell_delivery import request_fingerprint
+from tests.test_signwell_send_contract import MODULE, USER, RECORD_ID
 
 
 class MetadataEncodingTests(unittest.TestCase):
@@ -59,3 +60,34 @@ class MetadataEncodingTests(unittest.TestCase):
         self.assertEqual(request_fingerprint(payload,{'package_id':'fixed'}),before)
         payload['metadata']['document_content_fingerprints'][0]='c'*64
         self.assertNotEqual(request_fingerprint(payload,{'package_id':'fixed'}),before)
+
+
+class MetadataHttpBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def test_actual_customer_adapter_encodes_create_and_send_while_retaining_internal_contract(self):
+        payload={'metadata':{'form_codes':['TXR-1507','TXR-1506'],
+                  'information_document_hashes':{'IABS':'a'*64},'hof_request_fingerprint':'f'*64},
+                  'draft':True,'files':[{'file_base64':'untouched'}],'fields':[[{'y':100}]],
+                  'recipients':[{'id':'1'}],'test_mode':True,'apply_signing_order':False}
+        original=copy.deepcopy(payload);client=AsyncMock()
+        client.post.return_value=SimpleNamespace(status_code=201,json=lambda:{'id':'fixed'})
+        async def exercise(**callbacks):
+            self.assertEqual(callbacks['payload'],original)
+            await callbacks['create'](payload)
+            await callbacks['send']('fixed',payload)
+            return {'state':'sent'}
+        record={'id':RECORD_ID,'updated_at':'2031-01-01T00:00:00Z'}
+        with patch.object(MODULE,'_reserve_owned_signing_sources',AsyncMock()), \
+             patch.object(MODULE.signwell_delivery,'deliver_verified_document',side_effect=exercise), \
+             patch.object(MODULE.httpx,'AsyncClient') as factory:
+            factory.return_value.__aenter__.return_value=client
+            await MODULE._deliver_tracked_signwell_request(USER,'hof_custom_document_packages',record,
+                        'signwell_delivery_journal',{},payload,{'package_id':RECORD_ID})
+        self.assertEqual(client.post.await_count,2)
+        for call in client.post.await_args_list:
+            wire=call.kwargs['json']
+            self.assertTrue(all(isinstance(v,str) for v in wire['metadata'].values()))
+            self.assertEqual(json.loads(wire['metadata']['form_codes']),['TXR-1507','TXR-1506'])
+            self.assertEqual(wire['metadata']['hof_request_fingerprint'],'f'*64)
+        self.assertEqual(client.post.await_args_list[0].kwargs['json']['files'],original['files'])
+        self.assertNotIn('files',client.post.await_args_list[1].kwargs['json'])
+        self.assertEqual(payload,original)

@@ -1,0 +1,336 @@
+{
+  "rls": {
+    "forced": false,
+    "enabled": true
+  },
+  "exists": true,
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "grants": [],
+      "default": "gen_random_uuid()",
+      "notNull": true
+    },
+    {
+      "name": "agent_user_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "client_request_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "transaction_type",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "document_codes",
+      "type": "jsonb",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "client_info",
+      "type": "jsonb",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "catalog_version",
+      "type": "integer",
+      "grants": [],
+      "default": "1",
+      "notNull": true
+    },
+    {
+      "name": "version",
+      "type": "integer",
+      "grants": [],
+      "default": "1",
+      "notNull": true
+    },
+    {
+      "name": "status",
+      "type": "text",
+      "grants": [],
+      "default": "'draft'::text",
+      "notNull": true
+    },
+    {
+      "name": "content_fingerprint",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "signwell_document_id",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "signwell_status",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "signwell_delivery_journal",
+      "type": "jsonb",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    },
+    {
+      "name": "updated_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    },
+    {
+      "name": "sent_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "signed_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": null,
+      "notNull": false
+    }
+  ],
+  "indexes": [
+    {
+      "name": "hof_custom_document_packages_agent_idx",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE INDEX hof_custom_document_packages_agent_idx ON public.hof_custom_document_packages USING btree (agent_user_id, updated_at DESC)"
+    },
+    {
+      "name": "hof_custom_document_packages_agent_request_idx",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_custom_document_packages_agent_request_idx ON public.hof_custom_document_packages USING btree (agent_user_id, client_request_id) WHERE (client_request_id IS NOT NULL)"
+    },
+    {
+      "name": "hof_custom_document_packages_agent_status_idx",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE INDEX hof_custom_document_packages_agent_status_idx ON public.hof_custom_document_packages USING btree (agent_user_id, status, updated_at DESC)"
+    },
+    {
+      "name": "hof_custom_document_packages_pkey",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_custom_document_packages_pkey ON public.hof_custom_document_packages USING btree (id)"
+    },
+    {
+      "name": "hof_custom_document_packages_signwell_document_id_key",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_custom_document_packages_signwell_document_id_key ON public.hof_custom_document_packages USING btree (signwell_document_id)"
+    }
+  ],
+  "contract": "hof-custom-package-schema-v1",
+  "policies": [],
+  "constraints": [
+    {
+      "name": "hof_custom_document_packages_agent_user_id_fkey",
+      "type": "f",
+      "validated": true,
+      "definition": "FOREIGN KEY (agent_user_id) REFERENCES auth.users(id) ON DELETE CASCADE"
+    },
+    {
+      "name": "hof_custom_document_packages_catalog_version_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((catalog_version > 0))"
+    },
+    {
+      "name": "hof_custom_document_packages_client_info_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((jsonb_typeof(client_info) = 'object'::text))"
+    },
+    {
+      "name": "hof_custom_document_packages_document_codes_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK (\nCASE\n    WHEN (jsonb_typeof(document_codes) = 'array'::text) THEN ((jsonb_array_length(document_codes) >= 1) AND (jsonb_array_length(document_codes) <= 20))\n    ELSE false\nEND)"
+    },
+    {
+      "name": "hof_custom_document_packages_pkey",
+      "type": "p",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "hof_custom_document_packages_signwell_delivery_journal_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK (((signwell_delivery_journal IS NULL) OR (jsonb_typeof(signwell_delivery_journal) = 'object'::text)))"
+    },
+    {
+      "name": "hof_custom_document_packages_signwell_document_id_key",
+      "type": "u",
+      "validated": true,
+      "definition": "UNIQUE (signwell_document_id)"
+    },
+    {
+      "name": "hof_custom_document_packages_status_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((status = ANY (ARRAY['draft'::text, 'ready_for_review'::text, 'sent'::text, 'signed'::text, 'void'::text, 'failed'::text])))"
+    },
+    {
+      "name": "hof_custom_document_packages_transaction_type_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((transaction_type = ANY (ARRAY['buyer'::text, 'seller'::text, 'tenant'::text, 'landlord'::text])))"
+    },
+    {
+      "name": "hof_custom_document_packages_version_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((version > 0))"
+    }
+  ],
+  "permissions": {
+    "anon": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "service_role": {
+      "DELETE": true,
+      "INSERT": true,
+      "SELECT": true,
+      "UPDATE": true,
+      "TRIGGER": true,
+      "TRUNCATE": true,
+      "REFERENCES": true
+    },
+    "authenticated": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    }
+  },
+  "tableGrants": [
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "UPDATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "UPDATE"
+    }
+  ],
+  "publicGrants": []
+}

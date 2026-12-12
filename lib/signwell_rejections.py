@@ -1,4 +1,4 @@
-"""Value-free diagnostics for rejected SignWell create requests.
+"""Value-free diagnostics for rejected SignWell create and send requests.
 
 Provider error strings may echo names, answers, PDFs, or credentials. Only
 known schema field paths and locally defined categories cross this boundary.
@@ -11,7 +11,7 @@ from lib.signwell_delivery import DeliveryUnsent
 ROOTS = frozenset({'files', 'recipients', 'fields', 'checkbox_groups',
     'conditional_rules', 'metadata', 'name', 'subject', 'message', 'draft',
     'test_mode', 'api_application_id', 'embedded_signing', 'embedded',
-    'with_signature_page', 'custom_requester_name', 'custom_requester_email'})
+    'with_signature_page', 'custom_requester_name', 'custom_requester_email', 'send'})
 MEMBERS = frozenset({'id', 'name', 'email', 'recipient_id', 'type', 'page',
     'x', 'y', 'width', 'height', 'required', 'value', 'api_id', 'file_url',
     'file_base64', 'date_format', 'lock_sign_date', 'fixed_width', 'validation',
@@ -47,6 +47,26 @@ def _invitation_message_reasons(errors):
     return sorted(reasons)
 
 
+def _send_state_reasons(errors):
+    """Recognize only the exact documented state mismatch; never echo text.
+
+    Support supplied this shape for the older retained buyer packet. Recognizing
+    it on a future response is diagnostic only, never permission to retry.
+    """
+    if isinstance(errors, dict):
+        messages = errors.get('send')
+        messages = messages[:16] if isinstance(messages, list) else [messages]
+    elif isinstance(errors, list):
+        messages = [item.get('message') for item in errors[:64]
+                    if isinstance(item, dict) and (item.get('field') or item.get('path')) == 'send']
+    else:
+        return []
+    expected = "the document you're trying to send isn't draft"
+    return ['document_not_draft'] if any(
+        isinstance(message, str) and len(message) <= 128 and message.strip().lower() == expected
+        for message in messages) else []
+
+
 def safe_field_path(value):
     if not isinstance(value, str) or len(value) > 160:
         return None
@@ -60,7 +80,8 @@ def safe_field_path(value):
     return '.'.join(parts)
 
 
-def rejection_diagnostic(response, *, include_invitation_message_reasons=False):
+def rejection_diagnostic(response, *, include_invitation_message_reasons=False,
+                         include_send_state_reasons=False):
     status = int(response.status_code)
     fields = set()
     errors = None
@@ -136,6 +157,10 @@ def rejection_diagnostic(response, *, include_invitation_message_reasons=False):
         reasons = _invitation_message_reasons(errors)
         if reasons:
             diagnostic['invitation_message_reasons'] = reasons
+    if include_send_state_reasons and status == 422 and 'send' in fields:
+        reasons = _send_state_reasons(errors)
+        if reasons:
+            diagnostic['send_state_reasons'] = reasons
     return diagnostic
 
 

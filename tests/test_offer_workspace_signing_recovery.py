@@ -59,12 +59,12 @@ process.stdout.write(JSON.stringify(results));
         self.assertNotIn("if (status.includes('created') && hasDoc) return 'signing';", bucket)
         self.assertIn("if (status === 'draft - not sent') return 'generated';", bucket)
 
-    def test_pending_signwell_documents_are_treated_as_in_progress(self):
+    def test_legacy_saved_pending_remains_visible_as_in_progress(self):
         status = HTML[HTML.index("function getOfferBestStatus"):HTML.index("function getOfferSigningBucket")]
         self.assertIn("if (compact === 'pending' || (signwellStatus && ['signed', 'document signed'].includes(compact))) return 'Partially Signed';", status)
         self.assertIn("if (compact === 'pending') return 'Partially Signed';", HTML)
-        api = (Path(__file__).resolve().parents[1] / "api" / "signwell-status.js").read_text(encoding="utf-8")
-        self.assertIn("['signed', 'pending', 'in progress', 'partial', 'partially signed']", api)
+        # Fresh provider pending responses are verified behaviorally in
+        # test_signwell_status_runtime; saved legacy labels remain readable.
 
     def test_automatic_signing_sync_includes_the_normalized_awaiting_buyer_status(self):
         start = HTML.index("root.hofRefreshOfferWorkspace = async function")

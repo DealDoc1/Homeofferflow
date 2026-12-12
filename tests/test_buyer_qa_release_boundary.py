@@ -1,4 +1,4 @@
-"""Keep this release a protected test capability, without customer activation."""
+"""Keep fixed QA and owner-scoped package consumers explicitly bounded."""
 import ast
 from copy import deepcopy
 from hashlib import sha256
@@ -16,25 +16,36 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BuyerQAReleaseBoundaryTests(unittest.TestCase):
-    def test_shared_composer_has_only_the_two_fixed_qa_consumers_in_product_code(self):
-        consumers = []
+    def test_shared_composer_has_only_fixed_qa_and_owned_package_consumers(self):
+        consumers = set()
+        def inspect(node, filename, function=None):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                function = node.name
+            if isinstance(node, ast.ImportFrom) and node.module == 'lib.representation_package':
+                consumers.add((filename, function))
+            for child in ast.iter_child_nodes(node):
+                inspect(child, filename, function)
+        for folder in ('lib', 'api'):
+            for path in (ROOT / folder).glob('*.py'):
+                inspect(ast.parse(path.read_text()), path.relative_to(ROOT).as_posix())
+        self.assertEqual(consumers, {
+            ('lib/buyer_representation_signing_qa.py', None),
+            ('lib/multifile_package_signing_qa.py', None),
+            ('api/admin-dashboard.py', '_append_representation_package'),
+            ('api/admin-dashboard.py', '_prepare_agent_document_package_signing'),
+        })
+
+    def test_multifile_builder_consumers_are_fixed_qa_and_owned_customer_api_only(self):
+        consumers = set()
         for folder in ('lib', 'api'):
             for path in (ROOT / folder).glob('*.py'):
                 for node in ast.walk(ast.parse(path.read_text())):
-                    if isinstance(node, ast.ImportFrom) and node.module == 'lib.representation_package':
-                        consumers.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(sorted(consumers), ['lib/buyer_representation_signing_qa.py','lib/multifile_package_signing_qa.py'])
-
-    def test_multifile_builder_is_reachable_only_through_the_fixed_qa_specimen(self):
-        consumers=[]
-        for folder in ('lib','api'):
-            for path in (ROOT/folder).glob('*.py'):
-                for node in ast.walk(ast.parse(path.read_text())):
-                    if isinstance(node,ast.ImportFrom) and node.module=='lib' and any(a.name=='agent_document_package' for a in node.names):
-                        consumers.append(path.relative_to(ROOT).as_posix())
-        self.assertEqual(consumers,['lib/multifile_package_signing_qa.py'])
-        api=ast.parse((ROOT/'api/admin-dashboard.py').read_text())
-        self.assertNotIn('_prepare_agent_document_package_signing',{getattr(node,'name',None) for node in api.body})
+                    if isinstance(node, ast.ImportFrom) and node.module == 'lib' and any(
+                            alias.name == 'agent_document_package' for alias in node.names):
+                        consumers.add(path.relative_to(ROOT).as_posix())
+        self.assertEqual(consumers, {'lib/multifile_package_signing_qa.py','api/admin-dashboard.py'})
+        api = ast.parse((ROOT / 'api/admin-dashboard.py').read_text())
+        self.assertIn('_prepare_agent_document_package_signing', {getattr(node,'name',None) for node in api.body})
 
     def test_operator_control_is_owner_scoped_and_disabled_until_status_check(self):
         html = (ROOT / 'index.html').read_text()

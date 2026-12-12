@@ -54,7 +54,26 @@ def document_state(document):
     status = status.replace('-', '_').replace(' ', '_')
     if status in {'draft', 'created'} or (not status and document.get('draft') is True):
         return 'draft'
-    if status in {'sent', 'shared', 'viewed', 'pending', 'in_progress', 'signed'}:
+    if status == 'pending':
+        # SignWell also uses pending for requests held before dispatch. It
+        # means in-progress only when a real recipient has made progress;
+        # a generated signing URL or an awaiting recipient is not proof.
+        recipients = document.get('recipients')
+        if not isinstance(recipients, list) or not recipients:
+            recipients = document.get('signers')
+        if isinstance(recipients, list):
+            for recipient in recipients:
+                if not isinstance(recipient, dict):
+                    continue
+                role = str(recipient.get('role') or recipient.get('recipient_type') or '').strip().lower()
+                role = role.replace('_', ' ').replace('-', ' ')
+                if role in {'cc', 'copy', 'carbon copy', 'copy only', 'cc only'}:
+                    continue
+                progress = str(recipient.get('status') or '').strip().lower()
+                if progress in {'viewed', 'signed', 'completed', 'complete'}:
+                    return 'sent'
+        return ''
+    if status in {'sent', 'shared', 'viewed', 'in_progress', 'signed'}:
         return 'sent'
     if status in {'completed', 'complete'}:
         return 'signed'

@@ -4840,6 +4840,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
     window.hofClearNativeOfferDuplicatePrompt?.();
     window.hofClearNativeDocumentHandoffStatus?.();
     window.hofCancelPrivateDraftPreview?.();
+    window.hofClearCustomDocumentPackage?.();
     document.getElementById('privateFormDraftsCard')?.remove();
     window.__hofAccountProfileEpoch = (window.__hofAccountProfileEpoch || 0) + 1;
     window.__hofListingWorkspaceCreateAttempts?.clear();
@@ -9628,7 +9629,10 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
         <div class="offer-crm-heading">Recent offers</div>
         <div class="offer-crm-subhead">Track saved offers, generated packets, and buyer-side signature progress without digging through email.</div>
       </div>
-      <button class="btn-primary" type="button" onclick="startAccountTransaction()">Choose Transaction</button>
+      <div class="offer-crm-header-actions">
+        <button class="btn-secondary" type="button" onclick="window.hofOpenCustomDocumentPackage?.()">Custom document package</button>
+        <button class="btn-primary" type="button" onclick="startAccountTransaction()">Choose Transaction</button>
+      </div>
     </div>
     ${statCards}
     <div class="offer-crm-list">${offerList}</div>`;
@@ -25677,6 +25681,7 @@ function hofSpreadsheetCsvCell(value) {
         <div class="hof-agreement-footer"><button class="btn-secondary" type="button" id="txr1507Cancel">Cancel</button><button class="btn-primary" type="submit">Prepare agreement</button></div>
       </form>`;
     document.body.appendChild(modal);
+    root.hofApplyCustomPackageClientNames?.(modal, FORM_CODE, ['clientOne', 'clientTwo']);
     modal.querySelector('#txr1507Cancel').addEventListener('click', () => modal.remove());
     modal.addEventListener('click', event => { if (event.target === modal) modal.remove(); });
     function syncServiceQuestions() {
@@ -25821,6 +25826,7 @@ function hofSpreadsheetCsvCell(value) {
         <div class="hof-agreement-footer"><button class="btn-secondary" type="button" id="txr1501Cancel">Cancel</button><button class="btn-primary" type="submit">Prepare agreement</button></div>
       </form>`;
     document.body.appendChild(modal);
+    root.hofApplyCustomPackageClientNames?.(modal, FORM_CODE, ['clientOne', 'clientTwo']);
     modal.querySelector('#txr1501Cancel').addEventListener('click', () => modal.remove());
     modal.addEventListener('click', event => { if (event.target === modal) modal.remove(); });
     const retainer = modal.querySelector('[name="retainerAmount"]');
@@ -26029,6 +26035,7 @@ function hofSpreadsheetCsvCell(value) {
     const modal = document.createElement('div'); modal.id = 'txr1506AgreementDialog'; modal.className = 'hof-agreement-modal';
     modal.innerHTML = `<form class="hof-agreement-dialog" id="txr1506AgreementForm"><h3>TXR-1506 consumer notice</h3><p>The ${escape(source.source_revision)} form is ready. You will review the completed notice before sending it for signature.</p><div class="hof-agreement-grid"><label>Consumer 1 full name<input name="consumerOne" required maxlength="180"></label><label>Consumer 2 full name (optional)<input name="consumerTwo" maxlength="180"></label><label>Consumer transaction role<select name="consumerRole" required><option value="">Choose one…</option><option value="buyer">Buyer</option><option value="tenant">Tenant</option><option value="seller">Seller</option><option value="landlord">Landlord</option><option value="other">Other</option></select></label><label class="hof-agreement-wide">Other notice text (optional)<textarea name="additionalNotice" maxlength="1000" placeholder="Enter only agent-confirmed text for the form's Other area."></textarea></label><label>Who will sign?<select name="signerPlan" required><option value="">Choose one…</option><option value="consumers_and_associate">You and the consumer(s)</option><option value="consumers_and_broker">Broker and consumer(s)</option></select><small>Choose whether you or the broker will sign this notice with the consumer.</small></label><label class="hof-agreement-wide hof-agreement-services"><input name="noticeAcknowledgment" type="checkbox" required> I confirm the consumer will receive, read, and acknowledge this general information notice. This notice does not create representation.</label></div><div id="txr1506DraftStatus" class="hof-iabs-status"></div><div class="hof-agreement-footer"><button class="btn-secondary" type="button" id="txr1506Cancel">Cancel</button><button class="btn-primary" type="submit">Prepare consumer notice</button></div></form>`;
     document.body.appendChild(modal); modal.querySelector('#txr1506Cancel').addEventListener('click', () => modal.remove()); modal.addEventListener('click', event => { if (event.target === modal) modal.remove(); });
+    root.hofApplyCustomPackageClientNames?.(modal, FORM_CODE, ['consumerOne', 'consumerTwo']);
     modal.querySelector('#txr1506AgreementForm').addEventListener('submit', event => submitNoticeDraft(event, source, modal));
   }
   async function submitNoticeDraft(event, source, modal) {
@@ -29312,5 +29319,47 @@ function hofSpreadsheetCsvCell(value) {
   ensureScope(); baseline = snapshot();
 })(window);
 </script>
+<style id="hof-custom-document-package-v1">
+  .offer-crm-header-actions { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+  .hof-custom-package-dialog { width:min(94vw,44rem); max-height:calc(100dvh - 2rem); overflow:hidden; display:flex; flex-direction:column; }
+  .hof-custom-package-scroll { display:grid; grid-template-columns:minmax(0,1fr); gap:.65rem; overflow:auto; max-height:min(60dvh,36rem); padding:.1rem .2rem .3rem; }
+  .hof-custom-package-group { border:1px solid rgba(255,255,255,.16); border-radius:10px; padding:.65rem .8rem; min-width:0; }
+  .hof-custom-package-group legend,.hof-custom-package-clients legend { padding:0 .35rem; font-weight:800; }
+  .hof-custom-package-option { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.65rem; align-items:start; padding:.55rem 0; cursor:pointer; }
+  .hof-custom-package-option input { margin-top:.25rem; accent-color:var(--gold-light); }
+  .hof-custom-package-option small,.hof-custom-package-recent-list small { display:block; color:var(--gray-light); line-height:1.45; margin-top:.15rem; }
+  .hof-custom-package-saved { border:1px solid rgba(255,255,255,.15); border-radius:10px; padding:.65rem; margin:.3rem 0 .5rem; max-height:8rem; overflow:auto; }
+  .hof-custom-package-saved p { margin:.2rem 0 .5rem; color:var(--gray-light); line-height:1.45; }
+  .hof-custom-package-recent-list,.hof-custom-package-form-list { display:grid; grid-template-columns:minmax(0,1fr); gap:.4rem; margin-top:.45rem; }
+  .hof-custom-package-recent-list button,.hof-custom-package-form-list button { text-align:left; }
+  .hof-custom-package-clients { border:1px solid rgba(255,255,255,.16); border-radius:10px; padding:.75rem; min-width:0; }
+  .hof-custom-package-party { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; border:0; padding:.5rem 0; margin:0; }
+  .hof-custom-package-party label { display:grid; gap:.3rem; font-weight:700; }
+  .hof-custom-package-party input { width:100%; min-width:0; box-sizing:border-box; padding:.7rem; border-radius:8px; border:1px solid rgba(255,255,255,.25); background:#fff; color:#17212b; }
+  .hof-custom-package-selected-list { margin:.55rem 0 0 1.25rem; line-height:1.6; }
+  .hof-custom-package-iabs-setup { border:1px solid rgba(232,184,109,.45); border-radius:10px; padding:.75rem; }
+  .hof-custom-package-iabs-setup p { margin:0 0 .65rem; color:var(--gray-light); line-height:1.5; }
+  .hof-custom-package-return { display:flex; align-items:center; justify-content:space-between; gap:1rem; border:1px solid rgba(232,184,109,.55); }
+  .hof-custom-package-return p { flex:1; margin:0; color:var(--gray-light); line-height:1.5; }
+  .hof-custom-package-search { display:grid; gap:.35rem; color:var(--gray-light); font-weight:700; }
+  .hof-custom-package-search[hidden], .hof-custom-package-search-status[hidden] { display:none; }
+  #hofCustomPackageClearSearch { justify-self:start; }
+  #hofCustomPackageClearSearch[hidden] { display:none; }
+  .hof-custom-package-search input { width:100%; box-sizing:border-box; padding:.7rem; border:1px solid rgba(255,255,255,.25); border-radius:8px; background:#fff; color:#17212b; }
+  .hof-custom-package-search-status { min-height:1.25rem; margin:0; color:var(--gray-light); font-size:.88rem; }
+  .hof-custom-package-transaction-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
+  .hof-custom-package-dialog button:disabled { opacity:.55; cursor:not-allowed; filter:saturate(.45); }
+  @media(max-width:600px) {
+    .offer-crm-header-actions { width:100%; }
+    .offer-crm-header-actions button { flex:1 1 100%; width:100%; }
+    .hof-custom-package-dialog { width:calc(100vw - 1rem); max-height:calc(100dvh - 1rem); padding:1rem; }
+    .hof-custom-package-party { grid-template-columns:minmax(0,1fr); }
+    .hof-custom-package-transaction-grid { grid-template-columns:minmax(0,1fr); }
+    .hof-custom-package-return { align-items:stretch; flex-direction:column; }
+    .hof-custom-package-dialog .hof-agreement-footer { flex-wrap:wrap; }
+    .hof-custom-package-dialog .hof-agreement-footer button { flex:1 1 100%; }
+  }
+</style>
+<script src="/assets/agent-custom-document-package.js?v=20261206-disclosure-package"></script>
 </body>
 </html>

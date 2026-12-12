@@ -230,6 +230,7 @@
       if (Array.isArray(value)) form.querySelectorAll(`[name="${name}"]`).forEach(input => { input.checked = value.includes(input.value); });
       else if (form.elements.namedItem(name)) form.elements.namedItem(name).value = value;
     }
+    if (!saved) root.hofApplyCustomPackageClientNames?.(form, 'TXR-1101', ['seller_one', 'seller_two']);
     const validActor = () => { if (current(actor) && activeAgent()) return true; modal.remove(); return false; };
     form.querySelector('[data-current-office]')?.addEventListener('click',() => {
       if (!validActor() || busy || uncertain) return;

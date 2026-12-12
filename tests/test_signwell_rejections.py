@@ -97,4 +97,47 @@ class SignWellRejectionTests(unittest.TestCase):
         self.assertNotIn('private', json.dumps(result))
 
 
+class SignWellSendStateDiagnosticTests(unittest.TestCase):
+    known = "The document you're trying to send isn't draft"
+
+    def test_exact_support_error_has_safe_opt_in_code(self):
+        rejected = response(errors={'send':[self.known]})
+        self.assertEqual(rejection_diagnostic(rejected), {
+            'http_status':422,'category':'request_validation','fields':['send']})
+        self.assertEqual(rejection_diagnostic(rejected, include_send_state_reasons=True), {
+            'http_status':422,'category':'request_validation','fields':['send'],
+            'send_state_reasons':['document_not_draft']})
+
+    def test_string_and_list_error_shapes_are_supported(self):
+        for errors in ({'send':self.known}, [{'field':'send','message':self.known}],
+                       [{'path':'send','message':'  '+self.known.upper()+'  '}]):
+            with self.subTest(errors=type(errors).__name__):
+                diagnostic = rejection_diagnostic(response(errors=errors), include_send_state_reasons=True)
+                self.assertEqual(diagnostic['send_state_reasons'],['document_not_draft'])
+                self.assertNotIn(self.known,json.dumps(diagnostic))
+
+    def test_unknown_private_and_similar_messages_are_not_retained_or_inferred(self):
+        for errors in ({'send':[self.known+' private@example.test']},
+                       {'send':[{'message':self.known,'private':'secret'}]},
+                       {'send':{'private@example.test':[self.known]}},
+                       {'send':['private@example.test']},
+                       {'send.state':[self.known]},
+                       {'message':[self.known]},
+                       [{'field':'message','message':self.known}],
+                       {'send':[None,False,1,'x'*10000]}):
+            diagnostic = rejection_diagnostic(response(errors=errors), include_send_state_reasons=True)
+            self.assertNotIn('send_state_reasons',diagnostic)
+            self.assertNotIn('private',json.dumps(diagnostic))
+            self.assertNotIn('secret',json.dumps(diagnostic))
+
+    def test_state_code_never_overrides_other_http_failures_or_unbounded_responses(self):
+        for status in (200,400,401,403,429,500):
+            diagnostic = rejection_diagnostic(response(status,{'send':[self.known]}), include_send_state_reasons=True)
+            self.assertNotIn('send_state_reasons',diagnostic)
+        oversized = response(errors={'send':[self.known]});oversized.content=b'x'*65537
+        self.assertEqual(rejection_diagnostic(oversized,include_send_state_reasons=True)['fields'],[])
+        many = {'send':['private']*16+[self.known]}
+        self.assertNotIn('send_state_reasons',rejection_diagnostic(response(errors=many),include_send_state_reasons=True))
+
+
 if __name__=='__main__':unittest.main()
