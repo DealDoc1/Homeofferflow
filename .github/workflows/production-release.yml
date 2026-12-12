@@ -115,6 +115,7 @@ jobs:
 
       - name: Verify coordinated production database is ready
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: python scripts/check_production_schema_readiness.py --env-file .vercel/.env.production.local
