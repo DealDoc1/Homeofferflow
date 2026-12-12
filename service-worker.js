@@ -1,8 +1,11 @@
 // Bump the shell whenever a released public workflow changes. That makes an
 // already-installed app fetch the new worker and retire stale public pages.
 // The worker activates in the background but never reloads an open workflow.
-const SHELL_CACHE = 'homeofferflow-shell-v261';
+const SHELL_CACHE = 'homeofferflow-shell-v262';
 const SHELL_ASSETS = [
+  "/assets/contract-offer-terms.css?v=20261210-confirmed-terms",
+  "/assets/contract-offer-terms.js?v=20261210-confirmed-terms",
+  "/assets/contract-review-upload.js?v=20261210-confirmed-terms",
   // Keep installation lightweight. Public pages cache after the visitor has
   // actually opened them; preloading every guide would spend bandwidth for
   // pages most visitors never use.

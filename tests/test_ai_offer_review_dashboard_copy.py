@@ -8,7 +8,8 @@ INDEX_HTML = (ROOT / "index.html").read_text(encoding="utf-8")
 
 class AiOfferReviewDashboardCopyTests(unittest.TestCase):
     def test_dashboard_describes_the_available_review_without_overclaiming(self):
-        self.assertIn("Review strengths, risk points, and questions to verify before sending a packet.", INDEX_HTML)
+        self.assertIn("Based on the offer terms entered in HomeOfferFlow.", INDEX_HTML)
+        self.assertIn("Reviewing an uploaded PDF does not change this score or your offer terms.", INDEX_HTML)
         self.assertIn("Open Offer Review for a fuller market-and-terms review.", INDEX_HTML)
         self.assertIn("Neither result is legal advice, broker advice, a valuation opinion, or a guarantee of acceptance.", INDEX_HTML)
 
