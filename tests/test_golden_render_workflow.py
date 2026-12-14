@@ -1,4 +1,8 @@
+import os
 import pathlib
+import re
+import subprocess
+import sys
 import unittest
 
 
@@ -7,6 +11,19 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf
 
 
 class GoldenRenderWorkflowTests(unittest.TestCase):
+    def test_native_helpers_can_import_shared_python_fixtures_from_mobile(self):
+        block = WORKFLOW.split('- name: Run native application tests', 1)[1].split('\n      - name:', 1)[0]
+        configured = re.search(r'(?m)^\s+PYTHONPATH:\s*(.+)$', block)
+        self.assertIsNotNone(configured, 'Native fixture helpers need the repository import path.')
+        path = configured.group(1).strip().strip("\"'")
+        path = path.replace('${{ github.workspace }}', str(ROOT))
+        probe = "import importlib.util; print(importlib.util.find_spec('tests.test_native_purchase_eligibility').origin)"
+        ran = subprocess.run([sys.executable, '-c', probe], cwd=ROOT / 'mobile',
+                             env={**os.environ, 'PYTHONPATH': path}, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual(pathlib.Path(ran.stdout.strip()).resolve(),
+                         (ROOT / 'tests/test_native_purchase_eligibility.py').resolve())
+
     def test_native_regressions_cannot_be_dropped_from_the_release_branch(self):
         self.assertRegex(WORKFLOW, r'uses: actions/setup-node@[0-9a-f]{40}')
         self.assertIn("node-version: '26.5.0'", WORKFLOW)

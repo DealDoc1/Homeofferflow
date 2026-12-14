@@ -58,6 +58,7 @@ jobs:
 
       - name: Run native application tests
         env:
+          PYTHONPATH: ${{ github.workspace }}
           EXPO_NO_TELEMETRY: '1'
           EXPO_OFFLINE: '1'
         run: npm --prefix mobile test
