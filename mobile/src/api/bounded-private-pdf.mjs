@@ -48,4 +48,3 @@ export async function readBoundedPrivatePdf(response, signal, {maxBytes = 5 * 10
     return bytes;
   } catch (cause) { erasePdf(bytes); throw checkFailure && checkFailure.cause === cause ? cause : error(); }
 }
-
