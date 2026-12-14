@@ -19,14 +19,19 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.check_custom_package_schema_snapshot import compare as compare_custom_package_schema
 from scripts.check_signing_source_schema_snapshot import compare as compare_signing_source_schema
 from scripts.check_disclosure_signing_schema_snapshot import compare as compare_disclosure_signing_schema
+from scripts.check_native_cancellation_schema_snapshot import compare as compare_cancellation_schema
 from scripts.check_contract_upload_schema_snapshot import compare as compare_upload_schema
+from scripts.check_subscription_checkout_schema_snapshot import compare as compare_checkout_schema
+from scripts.check_store_purchase_schema_snapshot import compare as compare_store_purchase_schema
 
 CUSTOM_PACKAGE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/custom_document_package.schema.json"
 SIGNING_SOURCE_CONTRACT = REPO_ROOT / "scripts/qa/contracts/signing_source_reservations.schema.json"
 DISCLOSURE_SIGNING_CONTRACT = REPO_ROOT / "scripts/qa/contracts/disclosure_signing_reservations.schema.json"
-
-
+CANCELLATION_CONTRACT = REPO_ROOT / "scripts/contracts/native_cancellation.schema.json"
 UPLOAD_CONTRACT = REPO_ROOT / "scripts/contracts/contract_upload.schema.json"
+CHECKOUT_CONTRACT = REPO_ROOT / "scripts/contracts/subscription_checkout.schema.json"
+STORE_PURCHASE_CONTRACT = REPO_ROOT / "scripts/contracts/store_purchase.schema.json"
+
 
 EXPECTED_CONTRACT = "homeofferflow-release-schema-v2"
 URL_KEYS = ("SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_URL", "VITE_SUPABASE_URL")
@@ -192,7 +197,43 @@ def fetch_readiness(url: str, service_key: str) -> dict:
                 payload['ready'] = False
                 payload['missing'] = [*(payload.get('missing') or []),
                     *('disclosure-signing:' + item for item in differences)]
+    if payload.get('ready') is True:
+        # Checkout coordination is mandatory, not an optional activation flag.
+        # Probe only catalog metadata; never create/close an intent in preflight.
+        checkout_probe = Request(url.rstrip('/') + '/rest/v1/rpc/hof_subscription_checkout_schema_snapshot',
+                                 data=b'{}', method='POST', headers=request_headers(service_key))
+        with urlopen(checkout_probe, timeout=30) as response:
+            checkout_snapshot = json.load(response)
+        differences = compare_checkout_schema(checkout_snapshot, json.loads(CHECKOUT_CONTRACT.read_text()))
+        if differences:
+            payload['ready'] = False
+            payload['missing'] = [*(payload.get('missing') or []),
+                *('subscription-checkout:' + item for item in differences)]
+    if payload.get('ready') is True:
+        store_probe = Request(url.rstrip('/') + '/rest/v1/rpc/hof_store_purchase_schema_snapshot',
+                              data=b'{}', method='POST', headers=request_headers(service_key))
+        with urlopen(store_probe, timeout=30) as response:
+            store_snapshot = json.load(response)
+        differences = compare_store_purchase_schema(store_snapshot, json.loads(STORE_PURCHASE_CONTRACT.read_text()))
+        if differences:
+            payload['ready'] = False
+            payload['missing'] = [*(payload.get('missing') or []), *('store-purchase:' + item for item in differences)]
     return payload
+
+
+def cancellation_enabled(values: dict[str, str]) -> bool:
+    # An explicitly empty process value disables the feature even when a pulled
+    # file says true, matching the application's environment interpretation.
+    value = os.environ.get('ENABLE_NATIVE_BILLING_CANCELLATION', values.get('ENABLE_NATIVE_BILLING_CANCELLATION', ''))
+    return str(value).strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+def fetch_cancellation_readiness(url: str, service_key: str) -> list[str]:
+    request = Request(url.rstrip('/') + '/rest/v1/rpc/hof_native_cancellation_schema_snapshot',
+                      data=b'{}', method='POST', headers=request_headers(service_key))
+    with urlopen(request, timeout=30) as response:
+        snapshot = json.load(response)
+    return compare_cancellation_schema(snapshot, json.loads(CANCELLATION_CONTRACT.read_text()))
 
 
 def configured_value(name: str, values: dict[str, str]) -> str:
@@ -231,6 +272,7 @@ def review_key_configured(values: dict[str, str]) -> bool:
                and isinstance(row.get('target'), list) and 'production' in row['target']
                and not row.get('gitBranch') and not row.get('customEnvironmentIds')]
     return len(matches) == 1 and matches[0].get('type') == 'sensitive'
+
 
 
 def upload_configuration_ready(values: dict[str, str]) -> bool:
@@ -293,8 +335,8 @@ def main(argv=None) -> int:
 
     try:
         payload = fetch_readiness(url, service_key)
-    except (HTTPError, URLError, OSError, ValueError, json.JSONDecodeError) as exc:
-        print(f"Production schema check blocked: {exc}", file=sys.stderr)
+    except (HTTPError, URLError, OSError, ValueError, json.JSONDecodeError):
+        print("Production schema check blocked: database readiness could not be verified", file=sys.stderr)
         return 2
 
     contract = payload.get("contract")
@@ -308,6 +350,20 @@ def main(argv=None) -> int:
         )
         return 1
 
+    if cancellation_enabled(file_values):
+        secret = first_value(('STRIPE_SECRET_KEY',), file_values)
+        if not 32 <= len(secret) <= 512:
+            print('Production schema check blocked: cancellation requires the existing STRIPE_SECRET_KEY configuration', file=sys.stderr)
+            return 2
+        try:
+            differences = fetch_cancellation_readiness(url, service_key)
+        except (HTTPError, URLError, OSError, ValueError, json.JSONDecodeError):
+            print('Production schema check blocked: native cancellation schema could not be verified', file=sys.stderr)
+            return 2
+        if differences:
+            # Comparator labels are fixed schema keys, never server content.
+            print('Production schema check blocked: native cancellation differs: ' + ', '.join(differences), file=sys.stderr)
+            return 1
     if large_uploads_requested(file_values):
         try:
             if not upload_configuration_ready(file_values):

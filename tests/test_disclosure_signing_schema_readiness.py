@@ -44,6 +44,10 @@ class DisclosureSigningSchemaTests(unittest.TestCase):
                 body = source_snapshot
             elif endpoint == 'hof_signing_source_reservation_schema_snapshot':
                 body = json.loads(MODULE.SIGNING_SOURCE_CONTRACT.read_text())
+            elif endpoint == 'hof_store_purchase_schema_snapshot':
+                body = json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())
+            elif endpoint == 'hof_subscription_checkout_schema_snapshot':
+                body = json.loads(MODULE.CHECKOUT_CONTRACT.read_text())
             elif endpoint == 'hof_custom_document_package_schema_snapshot':
                 body = json.loads(MODULE.CUSTOM_PACKAGE_CONTRACT.read_text())
             elif endpoint == 'hof_listing_workspace_creation_schema_ready': body = True
@@ -64,7 +68,7 @@ class DisclosureSigningSchemaTests(unittest.TestCase):
     def test_deployment_gate_requires_exact_reservation_contract(self):
         result, requests = self.probe(EXPECTED)
         self.assertTrue(result['ready'])
-        self.assertEqual(len(requests), 11)
+        self.assertEqual(len(requests), 13)
         for key in ('routines', 'guardTrigger', 'permissions', 'privateSchema'):
             changed = deepcopy(EXPECTED); changed[key] = None
             with self.subTest(key=key):

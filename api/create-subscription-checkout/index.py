@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler
 
 import httpx
+from lib import agent_subscription, subscription_checkout
 
 
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY", "")
@@ -82,7 +83,7 @@ class handler(BaseHTTPRequestHandler):
                 active_membership = self._has_active_brokerage_membership(
                     verified_user["id"], brokerage["id"]
                 )
-                active_subscription = self._has_current_subscription(verified_user["id"])
+                active_subscription = self._has_active_subscription_access(verified_user["id"])
                 self._json(
                     200,
                     {
@@ -126,6 +127,14 @@ class handler(BaseHTTPRequestHandler):
                 return
             raw = self.rfile.read(length).decode("utf-8")
             body = json.loads(raw or "{}")
+            if not isinstance(body, dict):
+                self._json(400, {"error": "Choose a valid subscription checkout request."})
+                return
+            try:
+                replace_intent = subscription_checkout.replacement_request(body)
+            except ValueError:
+                self._json(400, {"error": "Review the previous checkout before replacing it."})
+                return
 
             launch = (body.get("launch") or "").strip().lower()
             is_ondemand = launch == ONDEMAND_SLUG
@@ -228,6 +237,7 @@ class handler(BaseHTTPRequestHandler):
                 "plan": plan,
                 "billing": billing,
                 "role": role,
+                "legal_policy_version": LEGAL_POLICY_VERSION,
                 "user_id": user_id,
                 "email": email,
             }
@@ -265,22 +275,10 @@ class handler(BaseHTTPRequestHandler):
             else:
                 form["allow_promotion_codes"] = "true"
 
-            with httpx.Client(timeout=20) as client:
-                response = client.post(
-                    "https://api.stripe.com/v1/checkout/sessions",
-                    data=form,
-                    headers={"Authorization": f"Bearer {STRIPE_SECRET_KEY}"},
-                )
-
-            try:
-                data = response.json()
-            except Exception:
-                data = {"raw": response.text}
-
-            if response.status_code >= 400:
-                message = data.get("error", {}).get("message") if isinstance(data.get("error"), dict) else None
-                self._json(response.status_code, {"error": message or "Stripe checkout session failed.", "details": data})
-                return
+            data = subscription_checkout.SubscriptionCheckout(
+                SUPABASE_URL, _service_headers(), STRIPE_SECRET_KEY,
+                current_subscription=lambda: self._has_current_subscription(user_id),
+            ).create(user_id, form, replace_intent=replace_intent)
 
             # A browser navigation to Stripe can cancel a client-side analytics
             # request before it reaches Supabase. Record this milestone only
@@ -305,10 +303,15 @@ class handler(BaseHTTPRequestHandler):
                 },
             )
 
+        except subscription_checkout.CheckoutError as exc:
+            payload = {"error": str(exc)}
+            if exc.recovery is not None:
+                payload["checkoutRecovery"] = exc.recovery
+            self._json(exc.status, payload)
         except json.JSONDecodeError:
             self._json(400, {"error": "Invalid JSON."})
-        except Exception as exc:
-            self._json(500, {"error": str(exc)[:500]})
+        except Exception:
+            self._json(500, {"error": "Subscription checkout could not be confirmed. Try again with the same plan."})
 
     def _verified_user(self, auth_header):
         if not auth_header or not auth_header.lower().startswith("bearer "):
@@ -350,26 +353,38 @@ class handler(BaseHTTPRequestHandler):
         return rows[0]
 
     def _has_current_subscription(self, user_id):
+        # Recoverable billing state prevents duplicate checkout, but does not
+        # establish paid access. Keep both decisions in the shared server policy.
+        return self._probe_subscription(user_id)
+
+    def _has_active_subscription_access(self, user_id):
         self._require_supabase()
-        with httpx.Client(timeout=12) as client:
-            response = client.get(
-                f"{SUPABASE_URL}/rest/v1/hof_subscriptions",
-                params={
-                    "user_id": f"eq.{user_id}",
-                    # A past-due or otherwise payable subscription belongs in
-                    # Stripe's billing portal. Starting a second Checkout
-                    # subscription here can create duplicate billing state.
-                    # Canceled and expired subscriptions are deliberately not
-                    # included so a former customer can choose a new plan.
-                    "status": "in.(active,trialing,free_admin,past_due,incomplete,unpaid,paused)",
-                    "select": "id",
-                    "limit": "1",
-                },
-                headers=_service_headers(),
-            )
-        if response.status_code >= 300:
-            raise RuntimeError("Could not verify the current subscription.")
-        return bool(response.json())
+        try:
+            owner = agent_subscription._probe_owner(user_id)
+            with httpx.Client(timeout=12) as client:
+                response = client.post(f"{SUPABASE_URL}/rest/v1/rpc/hof_effective_agent_subscription",
+                                       json={'p_owner': owner}, headers=_service_headers())
+            if response.status_code != 200:
+                raise ValueError()
+            row = agent_subscription.effective_subscription_result(owner, response.json())
+            return bool(row and row['status'] in agent_subscription.ACCESS_SUBSCRIPTION_STATUSES)
+        except Exception:
+            raise RuntimeError('Could not verify the current subscription.') from None
+
+    def _probe_subscription(self, user_id, *, for_access=False):
+        if for_access:
+            return self._has_active_subscription_access(user_id)
+        self._require_supabase()
+        params = agent_subscription.subscription_probe_parameters(user_id, for_access=for_access)
+        try:
+            with httpx.Client(timeout=12) as client:
+                response = client.get(f"{SUPABASE_URL}/rest/v1/hof_subscriptions",
+                                      params=params, headers=_service_headers())
+            if response.status_code != 200:
+                raise ValueError()
+            return agent_subscription.subscription_probe_result(user_id, response.json(), for_access=for_access)
+        except Exception:
+            raise RuntimeError('Could not verify the current subscription.') from None
 
     def _has_active_brokerage_membership(self, user_id, brokerage_id):
         self._require_supabase()

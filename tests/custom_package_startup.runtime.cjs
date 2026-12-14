@@ -47,3 +47,9 @@ test('sent, signed and ended packages do not need the catalog', async () => {
     assert.equal(result, saved);
   }
 });
+
+test('unconfirmed package creation can reopen without catalog availability or a preparation request', async () => {
+  const startup = setup(), saved = {draft: {status: 'draft', creationPending: true}};
+  const [catalog, result] = await startup(() => assert.fail('pending creation requested the catalog'), async () => saved, async () => {});
+  assert.equal(catalog, null); assert.equal(result, saved);
+});

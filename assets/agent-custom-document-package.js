@@ -371,7 +371,7 @@
   async function loadCustomPackageStartupData(loadCatalog, loadDraft, loadRecent) {
     void loadRecent();
     const saved = loadDraft ? await loadDraft() : null;
-    const catalog = signatureStatusOnly.has(saved?.draft?.status) ? null : await loadCatalog();
+    const catalog = signatureStatusOnly.has(saved?.draft?.status) || saved?.draft?.creationPending === true ? null : await loadCatalog();
     return [catalog, saved];
   }
 
@@ -380,6 +380,23 @@
     if (['Declined', 'Expired', 'Cancelled'].includes(status)) return 'void';
     if (status === 'Draft - not sent') return 'draft';
     return 'sent';
+  }
+
+  function showPackageCreationPending(container, check) {
+    const message = document.createElement('p');
+    message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite');
+    message.textContent = 'Delivery is unconfirmed for this saved signing attempt. Check its saved status before trying again. If it remains unconfirmed, contact support from your dashboard.';
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'btn-secondary'; button.textContent = 'Check saved signing attempt';
+    button.addEventListener('click', async () => {
+      if (button.disabled) return;
+      button.disabled = true; button.textContent = 'Checking…';
+      try {await check();}
+      catch (_) {message.textContent = 'The saved status could not be checked. Your attempt is kept. Try checking again.';}
+      finally {if (button.isConnected) {button.disabled = false; button.textContent = 'Check saved signing attempt';}}
+    });
+    container.replaceChildren(message, button);
+    return button;
   }
 
   function bindModalKeyboard(dialog, close) {
@@ -488,6 +505,7 @@
     let packageStatus = 'draft';
     let packageSignwellStatus = null;
     let packageDeliveryTracked = false;
+    let packageCreationPending = false;
     let stage = 'loading';
     let selectionRevision = 0;
     let pendingCreateAttempt = null;
@@ -526,7 +544,7 @@
 
     function restoreSavedDraft(draft) {
       if (draft.transaction !== transaction) throw new Error('This draft belongs to a different transaction type.');
-      const forms = draft.documents.map(code => signatureStatusOnly.has(draft.status)
+      const forms = draft.documents.map(code => signatureStatusOnly.has(draft.status) || draft.creationPending === true
         ? { name: code }
         : items.find(item => item.code === code));
       if (forms.some(item => !item)) return false;
@@ -535,6 +553,7 @@
       packageStatus = draft.status;
       packageSignwellStatus = draft.signwellStatus;
       packageDeliveryTracked = Boolean(draft.deliveryTracked);
+      packageCreationPending = draft.creationPending === true;
       savedDocumentCodes = draft.documents;
       selectedForms = forms;
       return true;
@@ -599,6 +618,7 @@
       choices.onchange = null;
       searchWrap.hidden = true;
       searchStatus.hidden = true;
+
       setStepTitle('Add client details');
       intro.textContent = 'Enter the client contacts. Next, prepare forms and review each signer. Nothing is sent until you confirm.';
       const parties = editingParties || savedClientInfo?.parties || [{ name: '', email: '' }];
@@ -645,6 +665,17 @@
       savedDrafts.style.display = 'none';
       searchWrap.hidden = true;
       searchStatus.hidden = true;
+      if (packageCreationPending) {
+        setStepTitle('Check saved signing attempt');
+        intro.textContent = 'Your saved forms and client details are unchanged.';
+        choices.onchange = null;
+        showPackageCreationPending(choices, () => root.hofOpenCustomDocumentPackage(transaction, packageId, returnFocus));
+        continueButton.hidden = true;
+        modal.querySelector('#hofCustomPackageCancel').textContent = 'Close';
+        modal.querySelector('#hofCustomPackageCancel').onclick = close;
+        status.textContent = 'Checking saved status does not create another request or send invitations.';
+        return;
+      }
       const signatureFinished = signatureStatusOnly.has(packageStatus);
       const retryingFailedPackage = packageStatus === 'failed';
       const trackedRequestInProgress = packageDeliveryTracked && !signatureFinished;
@@ -972,19 +1003,11 @@
           showSavedSummary();
         } catch (error) {
           if (!candidatesEl.isConnected) return;
-          checkStatus.textContent = safeError(error, 'Delivery could not be confirmed. Refresh the package status before retrying.');
-          if (error?.status === 409) {
-            confirmedPackageFingerprint = null;
-            previewDetails.hidden = true;
-            sendButton.hidden = true;
-            previewButton.disabled = false;
-            checkStatus.textContent = safeError(error, 'This package changed or is no longer available to send. Review its current documents and signer details again.');
-          } else {
-            sendButton.disabled = false; sendButton.textContent = 'Retry this saved request';
-          }
-          if (document.activeElement === document.body) {
-            (error?.status === 409 ? previewButton : sendButton).focus({ preventScroll: true });
-          }
+          confirmedPackageFingerprint = null;
+          setStepTitle('Check saved signing attempt');
+          const check = showPackageCreationPending(choices, () => root.hofOpenCustomDocumentPackage(transaction, packageId, returnFocus));
+          status.textContent = 'Delivery is unconfirmed. Check the existing attempt before reviewing or sending again.';
+          if (document.activeElement === document.body) check.focus({ preventScroll: true });
         } finally {
           reviewControls.forEach(control => { control.disabled = false; });
         }
@@ -1046,6 +1069,7 @@
         packageStatus = draft.status || 'draft';
         packageSignwellStatus = draft.signwellStatus || null;
         packageDeliveryTracked = Boolean(draft.deliveryTracked);
+        packageCreationPending = draft.creationPending === true;
         pendingCreateAttempt = null;
         root.hofCustomDocumentPackageSelection = { transaction, documents: draft.documents };
         showSavedSummary();
@@ -1336,7 +1360,7 @@
           .map(code => items.find(item => item.code === code)).filter(Boolean);
       }
       intro.textContent = 'The full HomeOfferFlow document library is shown. Select documents for this package, or open a separate workflow below.';
-      if (!signatureStatusOnly.has(packageStatus)) renderSelection(selectedForms.map(item => item.code));
+      if (!signatureStatusOnly.has(packageStatus) && !packageCreationPending) renderSelection(selectedForms.map(item => item.code));
       if (document.activeElement === dialog) modal.querySelector('#hofCustomPackageCancel').focus();
       if (savedId) {
         if (packageStatus === 'draft') { status.textContent = 'Draft reopened. Review the selected forms or update the client details.'; showSavedSummary(); }

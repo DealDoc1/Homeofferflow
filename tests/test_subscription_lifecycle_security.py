@@ -1,3 +1,4 @@
+from tests.subscription_checkout_transport import MemoryCheckoutClient
 import importlib.util
 import hashlib
 import hmac
@@ -46,21 +47,13 @@ class Response:
         return self._payload
 
 
-class CheckoutStripeClient:
+class CheckoutStripeClient(MemoryCheckoutClient):
     last_post = None
 
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
     def post(self, url, **kwargs):
-        self.__class__.last_post = (url, kwargs)
-        return Response(200, {"id": "cs_test", "url": "https://checkout.stripe.test/session"})
+        if url == 'https://api.stripe.com/v1/checkout/sessions':
+            self.__class__.last_post = (url, kwargs)
+        return super().post(url, **kwargs)
 
 
 class BillingClient:
@@ -77,7 +70,7 @@ class BillingClient:
 
     def get(self, url, **kwargs):
         if url.endswith("/auth/v1/user"):
-            return Response(200, {"id": "real-user", "email": "real@example.com"})
+            return Response(200, {"id": "11111111-1111-4111-8111-111111111111", "email": "real@example.com"})
         if url.endswith("/rest/v1/hof_subscriptions"):
             return Response(200, [{"stripe_customer_id": "cus_real_account"}])
         raise AssertionError(f"Unexpected GET {url}")
@@ -271,15 +264,16 @@ class SubscriptionLifecycleSecurityTests(unittest.TestCase):
 
     def test_checkout_blocks_payable_existing_subscription_statuses(self):
         source = CHECKOUT_PATH.read_text(encoding="utf-8")
-        self.assertIn("in.(active,trialing,free_admin,past_due,incomplete,unpaid,paused)", source)
-        self.assertNotIn("in.(active,trialing,free_admin,past_due,incomplete,unpaid,paused,canceled)", source)
+        self.assertEqual(checkout.agent_subscription.RECOVERABLE_SUBSCRIPTION_STATUSES,
+                         ('active','trialing','free_admin','past_due','incomplete','unpaid','paused'))
+        self.assertNotIn('canceled', checkout.agent_subscription.RECOVERABLE_SUBSCRIPTION_STATUSES)
         self.assertIn("subscription that can be recovered", source)
 
     def test_standard_checkout_uses_identity_from_verified_session(self):
         request, captured = self._checkout_request(
             {"plan": "agent", "billing": "monthly", "email": "attacker@example.com", "userId": "attacker-id"}
         )
-        request._verified_user = lambda _header: {"id": "real-user", "email": "real@example.com"}
+        request._verified_user = lambda _header: {"id": "11111111-1111-4111-8111-111111111111", "email": "real@example.com"}
         request._has_current_subscription = lambda _user_id: False
         request._has_current_legal_acceptance = lambda _user_id: True
         request._record_checkout_redirect = lambda **_kwargs: True
@@ -288,7 +282,7 @@ class SubscriptionLifecycleSecurityTests(unittest.TestCase):
         self.assertEqual(captured["code"], 200)
         form = CheckoutStripeClient.last_post[1]["data"]
         self.assertEqual(form["customer_email"], "real@example.com")
-        self.assertEqual(form["metadata[user_id]"], "real-user")
+        self.assertEqual(form["metadata[user_id]"], "11111111-1111-4111-8111-111111111111")
         self.assertEqual(form["metadata[email]"], "real@example.com")
 
     def test_billing_portal_derives_customer_from_authenticated_account(self):

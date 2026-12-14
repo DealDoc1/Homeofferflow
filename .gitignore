@@ -5,8 +5,12 @@
 __pycache__/
 *.pyc
 .env*
+!/mobile/.env.example
 
 # Generated QA and delivery artifacts can contain client data/signatures.
 /tmp/
 /output/
 supabase/.temp/
+
+# Ignore a reused native dependency symlink as well as physical dependency trees.
+/mobile/node_modules

@@ -1,0 +1,400 @@
+{
+  "rls": {
+    "forced": false,
+    "enabled": true
+  },
+  "exists": true,
+  "columns": [
+    {
+      "name": "id",
+      "type": "uuid",
+      "grants": [],
+      "default": "gen_random_uuid()",
+      "notNull": true
+    },
+    {
+      "name": "owner_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "request_hash",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "stripe_session_id",
+      "type": "text",
+      "grants": [
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "UPDATE"
+        }
+      ],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    },
+    {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "(now() + '24:00:00'::interval)",
+      "notNull": true
+    },
+    {
+      "name": "closed_at",
+      "type": "timestamp with time zone",
+      "grants": [
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "UPDATE"
+        }
+      ],
+      "default": null,
+      "notNull": false
+    },
+    {
+      "name": "close_reason",
+      "type": "text",
+      "grants": [
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "UPDATE"
+        }
+      ],
+      "default": null,
+      "notNull": false
+    }
+  ],
+  "indexes": [
+    {
+      "name": "hof_checkout_native_identity",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_checkout_native_identity ON public.hof_subscription_checkout_intents USING btree (id, owner_id, request_hash)"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_pkey",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_subscription_checkout_intents_pkey ON public.hof_subscription_checkout_intents USING btree (id)"
+    },
+    {
+      "name": "hof_subscription_checkout_one_open_owner",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_subscription_checkout_one_open_owner ON public.hof_subscription_checkout_intents USING btree (owner_id) WHERE (closed_at IS NULL)"
+    },
+    {
+      "name": "hof_subscription_checkout_unique_session",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_subscription_checkout_unique_session ON public.hof_subscription_checkout_intents USING btree (stripe_session_id) WHERE (stripe_session_id IS NOT NULL)"
+    }
+  ],
+  "contract": "hof-subscription-checkout-schema-v1",
+  "policies": [],
+  "routines": [
+    {
+      "name": "public.hof_attach_subscription_checkout_session(uuid,uuid,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "0455685c6c11b52a469d7596885bf965",
+      "returns": "boolean",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent_id uuid, p_request_hash text, p_session_id text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_close_subscription_checkout(uuid,uuid,text,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "918a8299c80c9a93221713c700ebe97f",
+      "returns": "boolean",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent_id uuid, p_request_hash text, p_session_id text, p_reason text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_reserve_subscription_checkout(uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "4309126bb446ec6f4bf92f32b52dec4b",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_request_hash text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_subscription_checkout_schema_snapshot()",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "8af017c02c45adcc4aad6e6b49aaaecf",
+      "returns": "jsonb",
+      "language": "sql",
+      "settings": [
+        "search_path=pg_catalog"
+      ],
+      "arguments": "",
+      "volatility": "s",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    }
+  ],
+  "triggers": [],
+  "constraints": [
+    {
+      "name": "hof_checkout_native_identity",
+      "type": "u",
+      "validated": true,
+      "definition": "UNIQUE (id, owner_id, request_hash)"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((isfinite(created_at) AND isfinite(expires_at) AND (expires_at = (created_at + '24:00:00'::interval))))"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_check1",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((((closed_at IS NULL) AND (close_reason IS NULL)) OR ((closed_at IS NOT NULL) AND (close_reason IS NOT NULL) AND isfinite(closed_at) AND (closed_at >= created_at) AND (((close_reason = ANY (ARRAY['expired_checkout'::text, 'ended_subscription'::text])) AND (stripe_session_id IS NOT NULL)) OR ((close_reason = ANY (ARRAY['store_not_started'::text, 'store_verified_complete'::text])) AND (stripe_session_id IS NULL))))))"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_close_reason_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((close_reason = ANY (ARRAY['expired_checkout'::text, 'ended_subscription'::text, 'store_not_started'::text, 'store_verified_complete'::text])))"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_id_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((id <> '00000000-0000-0000-0000-000000000000'::uuid))"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_owner_id_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((owner_id <> '00000000-0000-0000-0000-000000000000'::uuid))"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_pkey",
+      "type": "p",
+      "validated": true,
+      "definition": "PRIMARY KEY (id)"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_request_hash_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((request_hash ~ '^[a-f0-9]{64}$'::text))"
+    },
+    {
+      "name": "hof_subscription_checkout_intents_stripe_session_id_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((stripe_session_id ~ '^cs_[A-Za-z0-9_]{1,200}$'::text))"
+    }
+  ],
+  "permissions": {
+    "anon": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "service_role": {
+      "DELETE": false,
+      "INSERT": true,
+      "SELECT": true,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "authenticated": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    }
+  },
+  "tableGrants": [
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "UPDATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "SELECT"
+    }
+  ],
+  "publicGrants": [],
+  "routineOverloads": [],
+  "subscriptionLookup": {
+    "exists": true,
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "notNull": true
+      },
+      {
+        "name": "status",
+        "type": "text",
+        "notNull": true
+      },
+      {
+        "name": "user_id",
+        "type": "uuid",
+        "notNull": true
+      }
+    ],
+    "ownerIndex": true,
+    "serviceSelect": true
+  },
+  "snapshotPermissions": {
+    "anon": false,
+    "service_role": true,
+    "authenticated": false
+  }
+}

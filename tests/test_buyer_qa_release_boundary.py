@@ -32,8 +32,17 @@ class BuyerQAReleaseBoundaryTests(unittest.TestCase):
             ('lib/buyer_representation_signing_qa.py', None),
             ('lib/multifile_package_signing_qa.py', None),
             ('api/admin-dashboard.py', '_append_representation_package'),
+            ('api/admin-dashboard.py', '_append_selected_representation_packet'),
             ('api/admin-dashboard.py', '_prepare_agent_document_package_signing'),
         })
+        api = (ROOT / 'api/admin-dashboard.py').read_text()
+        helper = api[api.index('async def _append_selected_representation_packet('):api.index('async def _render_owned_representation_agreement(')]
+        self.assertLess(helper.index('if not REPRESENTATION_PACKAGES_ENABLED:'), helper.index('from lib.representation_package import'))
+        create = api[api.index('async def _create_representation_draft('):api.index('async def _create_listing_agreement_draft(')]
+        self.assertLess(create.index('if not REPRESENTATION_PACKAGES_ENABLED:'), create.index('await _selected_representation_packet('))
+        self.assertIn('os.environ.get("HOF_REPRESENTATION_PACKAGES_ENABLED", "")', api)
+        # Behavioral off-state checks live beside packet creation/render/send.
+
 
     def test_multifile_builder_consumers_are_fixed_qa_and_owned_customer_api_only(self):
         consumers = set()
@@ -43,7 +52,12 @@ class BuyerQAReleaseBoundaryTests(unittest.TestCase):
                     if isinstance(node, ast.ImportFrom) and node.module == 'lib' and any(
                             alias.name == 'agent_document_package' for alias in node.names):
                         consumers.add(path.relative_to(ROOT).as_posix())
-        self.assertEqual(consumers, {'lib/multifile_package_signing_qa.py','api/admin-dashboard.py'})
+        self.assertEqual(consumers, {'lib/multifile_package_signing_qa.py','api/admin-dashboard.py','lib/native_package_review.py'})
+        # Native review is an authenticated, same-owner, read-only package
+        # consumer; its owner/version refusal tests live in test_native_package_review.
+        native = ast.parse((ROOT / 'lib/native_package_review.py').read_text())
+        self.assertNotIn('httpx', {alias.name for node in ast.walk(native) if isinstance(node, ast.Import) for alias in node.names})
+        self.assertIn('review', {getattr(node,'name',None) for node in native.body})
         api = ast.parse((ROOT / 'api/admin-dashboard.py').read_text())
         self.assertIn('_prepare_agent_document_package_signing', {getattr(node,'name',None) for node in api.body})
 

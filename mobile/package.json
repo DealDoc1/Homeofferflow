@@ -1,0 +1,42 @@
+{
+  "name": "homeofferflow-agent-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo/AppEntry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "test": "node --test tests/*.test.mjs",
+    "verify:bundles": "node scripts/verify-production-bundles.mjs",
+    "build:preflight": "node scripts/check-eas-build-env.mjs && node scripts/check-ios-privacy-manifest.mjs",
+    "build:preflight:local": "node scripts/check-eas-build-env-local.mjs && node scripts/check-ios-privacy-manifest.mjs",
+    "eas-build-pre-install": "node scripts/check-eas-build-env.mjs",
+    "eas-build-post-install": "node scripts/check-ios-privacy-manifest.mjs",
+    "verify:representation-bindings": "node scripts/verify-representation-bindings.mjs"
+  },
+  "dependencies": {
+    "@expo/env": "2.5.3",
+    "@react-native-community/datetimepicker": "9.2.1",
+    "@supabase/supabase-js": "2.118.0",
+    "expo": "58.1.1",
+    "expo-crypto": "58.0.9",
+    "expo-document-picker": "~58.0.5",
+    "expo-file-system": "58.0.16",
+    "expo-iap": "6.7.3",
+    "expo-linking": "~58.0.17",
+    "expo-modules-core": "58.2.1",
+    "expo-print": "58.0.9",
+    "expo-screen-capture": "~58.0.6",
+    "expo-secure-store": "~58.0.3",
+    "expo-sharing": "58.0.24",
+    "expo-splash-screen": "58.0.15",
+    "expo-system-ui": "~58.0.7",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-url-polyfill": "4.0.0"
+  },
+  "overrides": {
+    "node-forge": "1.4.3"
+  }
+}

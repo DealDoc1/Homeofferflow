@@ -122,6 +122,9 @@ function safeOrigin(req) {
 }
 
 module.exports = async (req, res) => {
+  if (req.query?.__hof_route === 'address-lookup') {
+    return require('../lib/address-lookup-handler')(req, res);
+  }
   if (req.query?.__hof_route === 'offer-draft') {
     return require('../lib/offer-draft-handler')(req, res);
   }

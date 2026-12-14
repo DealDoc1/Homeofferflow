@@ -9,7 +9,8 @@ TEST = (ROOT / "requirements-test.txt").read_text(encoding="utf-8")
 
 class RuntimeDependencyScopeTests(unittest.TestCase):
     def test_runtime_dependencies_are_pinned_for_reproducible_deployments(self):
-        packages = [line.strip() for line in RUNTIME.splitlines() if line.strip() and not line.startswith("#")]
+        expanded = RUNTIME.replace('-r requirements-apple.txt', (ROOT / 'requirements-apple.txt').read_text())
+        packages = [line.strip() for line in expanded.splitlines() if line.strip() and not line.startswith("#")]
         self.assertTrue(packages)
         self.assertTrue(all("==" in package for package in packages), packages)
 

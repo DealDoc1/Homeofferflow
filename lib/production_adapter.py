@@ -492,6 +492,16 @@ def seller_temporary_lease_execution_parties(offer):
 def validate_supported_offer(offer):
     """Fail closed for buyer paths that have not passed rendered-PDF QA."""
     offer = offer or {}
+    if offer.get('purchaseSignedDisclosureId'):
+        selected = offer['purchaseSignedDisclosureId']
+        matches = [doc for doc in _uploaded_docs(offer)
+                   if (doc.get('homeOfferFlowDisclosureReceipt') or {}).get('sourceDisclosureId') == selected]
+        expected = offer.get('purchaseSignedDisclosureSha256')
+        if (offer.get('purchaseSellerDisclosureId') or len(matches) != 1
+                or matches[0].get('type') != 'seller_disclosure'
+                or not isinstance(expected, str) or not re.fullmatch('[0-9a-f]{64}', expected)
+                or hashlib.sha256(matches[0]['raw']).hexdigest() != expected):
+            raise ValueError('Re-select your saved signed disclosure before preparing this offer. It was not included automatically.')
     verified.hoa_addendum_layout.validate_hoa_answers(offer)
     blocked = []
 

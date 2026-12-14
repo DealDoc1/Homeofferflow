@@ -1,0 +1,193 @@
+{
+  "tables": [
+    {
+      "name": "hof_profiles",
+      "access": "read",
+      "scope": "Authenticated profile id must equal the signed-in user id; role is checked server-side before workspace data loads."
+    },
+    {
+      "name": "hof_agent_profile_aliases",
+      "access": "read",
+      "scope": "Alias lookup is filtered by the signed-in login_user_id and returns only its canonical profile owner id."
+    },
+    {
+      "name": "hof_agent_profiles",
+      "access": "read and write",
+      "scope": "Profile is filtered or written by the canonical owner user_id; alias mapping is resolved from the authenticated login."
+    },
+    {
+      "name": "hof_offers",
+      "access": "read",
+      "scope": "Historical search filters by the signed-in user_id and excludes soft-deleted rows; recent pages and draft mutations use the authenticated application APIs."
+    },
+    {
+      "name": "hof_agent_documents",
+      "access": "read metadata only",
+      "scope": "IABS metadata reads filter by signed-in user_id and document_type=iabs; the app does not read document bytes."
+    }
+  ],
+  "endpoints": [
+    {
+      "path": "/api/offer-draft",
+      "method": "POST",
+      "sourceFiles": [
+        "src/api/offer-drafts.mjs",
+        "src/api/full-offer-drafts.mjs"
+      ],
+      "actions": [
+        "create or update an authenticated agent offer draft"
+      ],
+      "scope": "Bearer-authenticated; draft owner and update version are checked by the server; request ID supports safe retry."
+    },
+    {
+      "path": "/api/signwell-status",
+      "method": "POST",
+      "sourceFiles": [
+        "src/api/signing-status.mjs",
+        "src/api/saved-disclosures.mjs"
+      ],
+      "actions": [
+        "status_only",
+        "download_completed_pdf",
+        "prepare_purchase_disclosure (owned signed seller PDF, read-only)"
+      ],
+      "scope": "Bearer-authenticated; each action checks the signed-in user and matching offer/document ownership before returning data."
+    },
+    {
+      "path": "/api/admin-dashboard",
+      "method": "GET",
+      "sourceFiles": [
+        "src/data/agent-workspace.mjs",
+        "src/api/full-offer-drafts.mjs",
+        "src/api/saved-disclosures.mjs"
+      ],
+      "actions": [
+        "agent_offer_activity_timeline",
+        "agent_offer_history (summary view)",
+        "load_agent_subscription (read-only POST)",
+        "agent_offer_source (full owned interview for draft editing or approved term reuse)",
+        "seller_disclosure_drafts and preview_purchase_disclosure_execution (owned, read-only)"
+      ],
+      "scope": "Bearer-authenticated; GET returns bounded owned offer card/activity pages. POST load_agent_subscription returns only verified-owner subscription display fields; native retains plan/status and never writes billing records. Full source reads return the owned offer interview; prepared packets cannot be edited by the native client.",
+      "methods": [
+        "GET",
+        "POST"
+      ]
+    },
+    {
+      "path": "/api/address-lookup",
+      "method": "POST",
+      "sourceFiles": [
+        "src/api/address-lookup.mjs"
+      ],
+      "actions": [
+        "capabilities (no Google call)",
+        "suggest",
+        "details"
+      ],
+      "scope": "Bearer-authenticated with server-verified Supabase user. Address-only projection, server-held Google key, disabled by default; enable only after provider key restrictions and hard quota checks. No offer or billing mutations."
+    },
+    {
+      "path": "/api/fill-pdf",
+      "method": "POST",
+      "sourceFiles": [
+        "src/api/packet-preparation.mjs",
+        "src/api/packet-review.mjs"
+      ],
+      "actions": [
+        "prepare_offer_packet (server-owned allowance; no invitations or email)",
+        "describe_prepared_offer (read-only signer manifest)",
+        "print_offer_pdf (version/fingerprint-bound read-only copy)",
+        "retry_offer_signature (explicit reviewed-packet send, durable delivery)"
+      ],
+      "scope": "Bearer-authenticated owned saved draft and explicit version; server reads answers, validates attachments/source authority, records existing packet allowance and returns the saved packet identity. Signing delivery remains a separate explicit action."
+    },
+    {
+      "path": "/api/submit-feedback",
+      "method": "POST",
+      "actions": [
+        "native_feedback_catalog (read-only POST)",
+        "native_feedback_status (read-only POST)",
+        "submit_native_feedback (same-reference idempotent submission)",
+        "usage_summary (read-only POST)"
+      ],
+      "scope": "Authenticated account only. Server derives user/email/role; native receipts contain only owned reference, topic and creation time. Private support message is sent only on explicit submission. Native support form submits explicitly and recovers a per-account device-only pending UUID; message text is never persisted to device storage.",
+      "sourceFiles": [
+        "src/api/native-support.mjs",
+        "src/api/packet-usage.mjs"
+      ]
+    },
+    {
+      "path": "/api/create-billing-portal",
+      "method": "GET",
+      "methods": [
+        "GET",
+        "PUT"
+      ],
+      "actions": [
+        "native_billing_history (read-only GET)",
+        "native_billing_invoice_pdf (read-only original PDF GET)",
+        "native_billing_cancellation (owned read-only GET)",
+        "explicit end-of-period cancellation (PUT, single-use signed review)",
+        "native_purchase_eligibility (read-only GET; discovery only)"
+      ],
+      "scope": "Verified signed-in account; billing customer and cursor ownership resolved server-side. Paid invoice summaries only; no portal creation, payment changes or private invoice URLs. Original PDF uses owned invoice/details hash, validates content digest, and retains only an invoice-specific private cache until cleared. Cancellation requires fresh owner/provider state and a durable server-only single-use claim. No automatic write retry or device persistence; no immediate cancellation or refund. Native purchase discovery reads only verified owner subscription/unfinished-checkout metadata and configured public product IDs; no price, receipt, store action or entitlement write. Purchase and restore remain unavailable in discovery version 1.",
+      "sourceFiles": [
+        "src/api/billing-history.mjs",
+        "src/api/billing-invoice-pdf.mjs",
+        "src/api/billing-cancellation.mjs",
+        "src/api/native-purchase-eligibility.mjs"
+      ],
+      "sourceMethods": {
+        "src/api/billing-history.mjs": [
+          "GET"
+        ],
+        "src/api/billing-invoice-pdf.mjs": [
+          "GET"
+        ],
+        "src/api/billing-cancellation.mjs": [
+          "GET",
+          "PUT"
+        ],
+        "src/api/native-purchase-eligibility.mjs": [
+          "GET"
+        ]
+      }
+    }
+  ],
+  "authentication": [
+    {
+      "provider": "Supabase Auth",
+      "operations": [
+        "signInWithOtp",
+        "exchangeCodeForSession",
+        "getSession",
+        "onAuthStateChange",
+        "refreshSession",
+        "signOut(local)",
+        "signOut(global)",
+        "startAutoRefresh",
+        "stopAutoRefresh"
+      ],
+      "scope": "Authentication only; refresh credentials use native secure storage and tokens are not included in app data records."
+    }
+  ],
+  "storePrivacyReview": {
+    "status": "draft_pending_signed_binary_and_sdk_review",
+    "appleCollectedDataTypes": [
+      "NSPrivacyCollectedDataTypeEmailAddress",
+      "NSPrivacyCollectedDataTypeName",
+      "NSPrivacyCollectedDataTypeOtherDataTypes",
+      "NSPrivacyCollectedDataTypeOtherFinancialInfo",
+      "NSPrivacyCollectedDataTypeOtherUserContent",
+      "NSPrivacyCollectedDataTypePhoneNumber",
+      "NSPrivacyCollectedDataTypePhysicalAddress",
+      "NSPrivacyCollectedDataTypePurchaseHistory",
+      "NSPrivacyCollectedDataTypeUserID"
+    ],
+    "linkedToUser": true,
+    "usedForTracking": false,
+    "purpose": "NSPrivacyCollectedDataTypePurposeAppFunctionality",
+    "reviewNote": "Reconcile against the signed app binary and every included SDK before completing store privacy declarations."
+  }
+}

@@ -1,24 +1,26 @@
 # HomeOfferFlow mobile-app product brief
 
-## Current position
+## Current position and owner requirement (December 8, 2026)
 
-HomeOfferFlow is already responsive and installable as a web/PWA experience.
-That remains the supported mobile product while the agent, brokerage, and
-subscription workflows stabilize. A native companion app is a later release,
-not a second authorization system or a shortcut around the web release gates.
+Owner TestFlight0.1.0(4) is available for internal device testing; there is no
+public native-store launch. Owner now requires the native app to work like the
+website without browser handoffs. This supersedes the earlier companion-only
+scope and permission to open the website's interview as the final experience.
+Acceptance must cover every workflow below on both iOS and Android devices.
 
 ## Product goal
 
-Provide an agent-first iOS and Android companion app for the work agents do in
-the field:
+Provide the complete existing agent workflow inside iOS and Android:
 
-- sign in and resume an authenticated agent workspace;
-- create, save, duplicate, and update buyer-offer drafts;
-- view offer and electronic-signature status;
-- receive bounded status notifications;
-- open the existing mobile-safe offer interview and document review surfaces;
-- access private profile documents such as an agent's IABS only through the
-  same owner-scoped rules as the web app.
+- sign in and use the same authenticated agent workspace and private records;
+- create, save, resume, duplicate and fully edit buyer-offer interviews;
+- complete representation, listing and custom document packages in the app;
+- preserve Google address completion and every supported conditional question;
+- review documents, collect simultaneous signatures, track delivery/status,
+  and print/share completed transaction documents without a website handoff;
+- manage private IABS and account/profile information under existing ownership;
+- reuse shared business rules and server document/signing services, with no
+  browser wrapper or alternate legal-document logic.
 
 ## Explicit non-goals for the first native release
 
@@ -78,6 +80,12 @@ the field:
   release checklists.
 
 ## Release gates
+
+Run `npm run verify:bundles` from `mobile/` to compile both production native
+bundles locally before an EAS build. This uses the installed Expo CLI in
+offline mode and writes rebuildable output to an OS temporary directory. It
+does not link an account, create a signed build or upload anything. Then run
+the existing build preflight; project setup and device gates still apply.
 
 The app cannot be promoted until the web suite remains green, Supabase RLS is
 verified for every mobile-read table, notification payloads are redacted,

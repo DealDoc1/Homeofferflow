@@ -1,0 +1,3383 @@
+{
+  "tables": [
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_apple_subscription_owners",
+      "exists": true,
+      "columns": [
+        {
+          "name": "environment",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "original_transaction_id",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "first_receipt_sha256",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "grants": [],
+          "default": "now()",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_apple_owned_identity",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_apple_owned_identity ON public.hof_apple_subscription_owners USING btree (environment, original_transaction_id, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_apple_subscription_owners_owner_idx",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE INDEX hof_apple_subscription_owners_owner_idx ON public.hof_apple_subscription_owners USING btree (owner_id, environment)"
+        },
+        {
+          "name": "hof_apple_subscription_owners_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_apple_subscription_owners_pkey ON public.hof_apple_subscription_owners USING btree (environment, original_transaction_id)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_apple_owned_identity",
+          "type": "u",
+          "validated": true,
+          "definition": "UNIQUE (environment, original_transaction_id, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_apple_subscription_owners_created_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(created_at))"
+        },
+        {
+          "name": "hof_apple_subscription_owners_environment_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((environment = ANY (ARRAY['Production'::text, 'Sandbox'::text])))"
+        },
+        {
+          "name": "hof_apple_subscription_owners_first_receipt_sha256_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((first_receipt_sha256 ~ '^[a-f0-9]{64}$'::text))"
+        },
+        {
+          "name": "hof_apple_subscription_owners_original_transaction_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((original_transaction_id ~ '^[1-9][0-9]{0,39}$'::text))"
+        },
+        {
+          "name": "hof_apple_subscription_owners_owner_id_app_account_token_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (owner_id, app_account_token) REFERENCES public.hof_store_accounts(owner_id, app_account_token) ON UPDATE RESTRICT ON DELETE RESTRICT"
+        },
+        {
+          "name": "hof_apple_subscription_owners_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (environment, original_transaction_id)"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_google_purchase_acknowledgements",
+      "exists": true,
+      "columns": [
+        {
+          "name": "environment",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "purchase_token_sha256",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "intent_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "check_nonce",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "check_started_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "attempted_check_nonce",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "attempt_started_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "acknowledged_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "confirmed_check_nonce",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "confirmed_checked_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_google_purchase_acknowledgements_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_google_purchase_acknowledgements_pkey ON public.hof_google_purchase_acknowledgements USING btree (environment, purchase_token_sha256)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_google_ack_current_confirmation",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((((confirmed_check_nonce IS NULL) = (confirmed_checked_at IS NULL)) AND ((confirmed_check_nonce IS NULL) OR ((confirmed_check_nonce <> '00000000-0000-0000-0000-000000000000'::uuid) AND isfinite(confirmed_checked_at)))))"
+        },
+        {
+          "name": "hof_google_purchase_acknowled_environment_purchase_token_s_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (environment, purchase_token_sha256, owner_id, app_account_token) REFERENCES public.hof_google_subscription_owners(environment, purchase_token_sha256, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgement_attempted_check_nonce_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((attempted_check_nonce IS NULL) OR (attempted_check_nonce <> '00000000-0000-0000-0000-000000000000'::uuid)))"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_acknowledged_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((acknowledged_at IS NULL) OR isfinite(acknowledged_at)))"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_attempt_started_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((attempt_started_at IS NULL) OR isfinite(attempt_started_at)))"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((attempted_check_nonce IS NULL) = (attempt_started_at IS NULL)))"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_check_nonce_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((check_nonce <> '00000000-0000-0000-0000-000000000000'::uuid))"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_check_started_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(check_started_at))"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_intent_id_owner_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (intent_id, owner_id) REFERENCES public.hof_native_purchase_reservations(intent_id, owner_id)"
+        },
+        {
+          "name": "hof_google_purchase_acknowledgements_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (environment, purchase_token_sha256)"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_google_store_entitlements",
+      "exists": true,
+      "columns": [
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "environment",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "intent_id",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "purchase_token_sha256",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "product_id",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "base_plan_id",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "billing",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "acknowledged",
+          "type": "boolean",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "valid_until",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "auto_renew_enabled",
+          "type": "boolean",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "observation_nonce",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "observation_hash",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_google_store_entitlements_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_google_store_entitlements_pkey ON public.hof_google_store_entitlements USING btree (owner_id, environment)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_google_store_entitlements_base_plan_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((base_plan_id ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'::text))"
+        },
+        {
+          "name": "hof_google_store_entitlements_billing_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((billing = ANY (ARRAY['monthly'::text, 'annual'::text])))"
+        },
+        {
+          "name": "hof_google_store_entitlements_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((((state = ANY (ARRAY['active'::text, 'grace_period'::text, 'canceled'::text])) AND (valid_until IS NOT NULL) AND isfinite(valid_until) AND (valid_until > checked_at)) OR ((state <> ALL (ARRAY['active'::text, 'grace_period'::text, 'canceled'::text])) AND (valid_until IS NULL))))"
+        },
+        {
+          "name": "hof_google_store_entitlements_check1",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((((state <> 'active'::text) OR auto_renew_enabled) AND ((state <> 'canceled'::text) OR (NOT auto_renew_enabled))))"
+        },
+        {
+          "name": "hof_google_store_entitlements_checked_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(checked_at))"
+        },
+        {
+          "name": "hof_google_store_entitlements_completed_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(completed_at))"
+        },
+        {
+          "name": "hof_google_store_entitlements_environment_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((environment = ANY (ARRAY['Production'::text, 'Sandbox'::text])))"
+        },
+        {
+          "name": "hof_google_store_entitlements_environment_purchase_token_s_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (environment, purchase_token_sha256, owner_id, app_account_token) REFERENCES public.hof_google_subscription_owners(environment, purchase_token_sha256, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_google_store_entitlements_intent_id_owner_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (intent_id, owner_id) REFERENCES public.hof_native_purchase_reservations(intent_id, owner_id)"
+        },
+        {
+          "name": "hof_google_store_entitlements_observation_hash_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((observation_hash ~ '^[a-f0-9]{64}$'::text))"
+        },
+        {
+          "name": "hof_google_store_entitlements_observation_nonce_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((observation_nonce <> '00000000-0000-0000-0000-000000000000'::uuid))"
+        },
+        {
+          "name": "hof_google_store_entitlements_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (owner_id, environment)"
+        },
+        {
+          "name": "hof_google_store_entitlements_product_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((product_id ~ '^[a-z0-9][a-z0-9_.]{0,39}$'::text))"
+        },
+        {
+          "name": "hof_google_store_entitlements_state_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((state = ANY (ARRAY['pending'::text, 'active'::text, 'paused'::text, 'grace_period'::text, 'on_hold'::text, 'canceled'::text, 'expired'::text, 'pending_canceled'::text])))"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_google_subscription_owners",
+      "exists": true,
+      "columns": [
+        {
+          "name": "environment",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "purchase_token_sha256",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "intent_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "linked_purchase_token_sha256",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "package_name",
+          "type": "text",
+          "grants": [],
+          "default": "'com.homeofferflow.agent'::text",
+          "notNull": true
+        },
+        {
+          "name": "encryption_key_id",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "token_ciphertext",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "first_product_id",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "first_base_plan_id",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "first_billing",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "first_observed_at",
+          "type": "timestamp with time zone",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "grants": [],
+          "default": "clock_timestamp()",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_google_subscription_owner_environment_purchase_token_sh_key",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_google_subscription_owner_environment_purchase_token_sh_key ON public.hof_google_subscription_owners USING btree (environment, purchase_token_sha256, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_google_subscription_owners_owner_idx",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE INDEX hof_google_subscription_owners_owner_idx ON public.hof_google_subscription_owners USING btree (owner_id, environment)"
+        },
+        {
+          "name": "hof_google_subscription_owners_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_google_subscription_owners_pkey ON public.hof_google_subscription_owners USING btree (environment, purchase_token_sha256)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_google_subscription_owne_linked_purchase_token_sha256_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((linked_purchase_token_sha256 ~ '^[a-f0-9]{64}$'::text))"
+        },
+        {
+          "name": "hof_google_subscription_owner_environment_linked_purchase__fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (environment, linked_purchase_token_sha256, owner_id, app_account_token) REFERENCES public.hof_google_subscription_owners(environment, purchase_token_sha256, owner_id, app_account_token) ON UPDATE RESTRICT ON DELETE RESTRICT"
+        },
+        {
+          "name": "hof_google_subscription_owner_environment_purchase_token_sh_key",
+          "type": "u",
+          "validated": true,
+          "definition": "UNIQUE (environment, purchase_token_sha256, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_google_subscription_owners_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((linked_purchase_token_sha256 IS NULL) OR (linked_purchase_token_sha256 <> purchase_token_sha256)))"
+        },
+        {
+          "name": "hof_google_subscription_owners_check1",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((first_observed_at <= (created_at + '00:00:05'::interval)))"
+        },
+        {
+          "name": "hof_google_subscription_owners_created_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(created_at))"
+        },
+        {
+          "name": "hof_google_subscription_owners_encryption_key_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((encryption_key_id ~ '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'::text))"
+        },
+        {
+          "name": "hof_google_subscription_owners_environment_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((environment = ANY (ARRAY['Production'::text, 'Sandbox'::text])))"
+        },
+        {
+          "name": "hof_google_subscription_owners_first_base_plan_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((first_base_plan_id ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'::text))"
+        },
+        {
+          "name": "hof_google_subscription_owners_first_billing_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((first_billing = ANY (ARRAY['monthly'::text, 'annual'::text])))"
+        },
+        {
+          "name": "hof_google_subscription_owners_first_observed_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(first_observed_at))"
+        },
+        {
+          "name": "hof_google_subscription_owners_first_product_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((first_product_id ~ '^[a-z0-9][a-z0-9_.]{0,39}$'::text))"
+        },
+        {
+          "name": "hof_google_subscription_owners_intent_id_owner_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (intent_id, owner_id) REFERENCES public.hof_native_purchase_reservations(intent_id, owner_id) ON UPDATE RESTRICT ON DELETE RESTRICT"
+        },
+        {
+          "name": "hof_google_subscription_owners_owner_id_app_account_token_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (owner_id, app_account_token) REFERENCES public.hof_store_accounts(owner_id, app_account_token) ON UPDATE RESTRICT ON DELETE RESTRICT"
+        },
+        {
+          "name": "hof_google_subscription_owners_package_name_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((package_name = 'com.homeofferflow.agent'::text))"
+        },
+        {
+          "name": "hof_google_subscription_owners_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (environment, purchase_token_sha256)"
+        },
+        {
+          "name": "hof_google_subscription_owners_purchase_token_sha256_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((purchase_token_sha256 ~ '^[a-f0-9]{64}$'::text))"
+        },
+        {
+          "name": "hof_google_subscription_owners_token_ciphertext_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((((length(token_ciphertext) >= 63) AND (length(token_ciphertext) <= 5520)) AND (token_ciphertext ~ '^v1\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'::text)))"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_native_purchase_reservations",
+      "exists": true,
+      "columns": [
+        {
+          "name": "intent_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "request_hash",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "store",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "environment",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "product_id",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "billing",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "grants": [],
+          "default": "now()",
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "abandoned_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "google_base_plan_id",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_native_purchase_owner_idx",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE INDEX hof_native_purchase_owner_idx ON public.hof_native_purchase_reservations USING btree (owner_id)"
+        },
+        {
+          "name": "hof_native_purchase_reservations_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_native_purchase_reservations_pkey ON public.hof_native_purchase_reservations USING btree (intent_id)"
+        },
+        {
+          "name": "hof_native_recovery_owner_identity",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_native_recovery_owner_identity ON public.hof_native_purchase_reservations USING btree (intent_id, owner_id)"
+        }
+      ],
+      "policies": [],
+      "triggers": [
+        {
+          "name": "hof_native_purchase_monotonic",
+          "enabled": "O",
+          "definition": "CREATE TRIGGER hof_native_purchase_monotonic BEFORE UPDATE ON public.hof_native_purchase_reservations FOR EACH ROW EXECUTE FUNCTION public.hof_guard_native_purchase_reservation()"
+        }
+      ],
+      "constraints": [
+        {
+          "name": "hof_native_google_base_plan",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((google_base_plan_id IS NULL) OR ((store = 'google'::text) AND (google_base_plan_id ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'::text))))"
+        },
+        {
+          "name": "hof_native_purchase_reservati_intent_id_owner_id_request_h_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (intent_id, owner_id, request_hash) REFERENCES public.hof_subscription_checkout_intents(id, owner_id, request_hash) ON UPDATE RESTRICT ON DELETE RESTRICT"
+        },
+        {
+          "name": "hof_native_purchase_reservation_owner_id_app_account_token_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (owner_id, app_account_token) REFERENCES public.hof_store_accounts(owner_id, app_account_token) ON UPDATE RESTRICT ON DELETE RESTRICT"
+        },
+        {
+          "name": "hof_native_purchase_reservations_billing_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((billing = ANY (ARRAY['monthly'::text, 'annual'::text])))"
+        },
+        {
+          "name": "hof_native_purchase_reservations_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((((started_at IS NULL) OR (isfinite(started_at) AND (started_at >= created_at))) AND ((abandoned_at IS NULL) OR (isfinite(abandoned_at) AND (abandoned_at >= created_at))) AND (NOT ((started_at IS NOT NULL) AND (abandoned_at IS NOT NULL)))))"
+        },
+        {
+          "name": "hof_native_purchase_reservations_created_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(created_at))"
+        },
+        {
+          "name": "hof_native_purchase_reservations_environment_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((environment = ANY (ARRAY['Production'::text, 'Sandbox'::text])))"
+        },
+        {
+          "name": "hof_native_purchase_reservations_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (intent_id)"
+        },
+        {
+          "name": "hof_native_purchase_reservations_product_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((product_id ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$'::text))"
+        },
+        {
+          "name": "hof_native_purchase_reservations_request_hash_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((request_hash ~ '^[a-f0-9]{64}$'::text))"
+        },
+        {
+          "name": "hof_native_purchase_reservations_store_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((store = ANY (ARRAY['apple'::text, 'google'::text])))"
+        },
+        {
+          "name": "hof_native_recovery_owner_identity",
+          "type": "u",
+          "validated": true,
+          "definition": "UNIQUE (intent_id, owner_id)"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_store_accounts",
+      "exists": true,
+      "columns": [
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": "gen_random_uuid()",
+          "notNull": true
+        },
+        {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "grants": [],
+          "default": "now()",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_store_accounts_app_account_token_key",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_store_accounts_app_account_token_key ON public.hof_store_accounts USING btree (app_account_token)"
+        },
+        {
+          "name": "hof_store_accounts_owner_id_app_account_token_key",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_store_accounts_owner_id_app_account_token_key ON public.hof_store_accounts USING btree (owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_store_accounts_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_store_accounts_pkey ON public.hof_store_accounts USING btree (owner_id)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_store_accounts_app_account_token_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((app_account_token <> '00000000-0000-0000-0000-000000000000'::uuid))"
+        },
+        {
+          "name": "hof_store_accounts_app_account_token_key",
+          "type": "u",
+          "validated": true,
+          "definition": "UNIQUE (app_account_token)"
+        },
+        {
+          "name": "hof_store_accounts_created_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(created_at))"
+        },
+        {
+          "name": "hof_store_accounts_owner_id_app_account_token_key",
+          "type": "u",
+          "validated": true,
+          "definition": "UNIQUE (owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_store_accounts_owner_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((owner_id <> '00000000-0000-0000-0000-000000000000'::uuid))"
+        },
+        {
+          "name": "hof_store_accounts_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (owner_id)"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_store_entitlements",
+      "exists": true,
+      "columns": [
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "environment",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "app_account_token",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "intent_id",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "checking_original_transaction_id",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "check_nonce",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "check_started_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "original_transaction_id",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "transaction_id",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "product_id",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "billing",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": "'checking'::text",
+          "notNull": true
+        },
+        {
+          "name": "valid_until",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "auto_renew_enabled",
+          "type": "boolean",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "observation_nonce",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "observation_hash",
+          "type": "text",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        },
+        {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_store_entitlements_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_store_entitlements_pkey ON public.hof_store_entitlements USING btree (owner_id, environment)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_store_entitlements_billing_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((billing = ANY (ARRAY['monthly'::text, 'annual'::text])))"
+        },
+        {
+          "name": "hof_store_entitlements_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((((state = 'checking'::text) AND (original_transaction_id IS NULL) AND (transaction_id IS NULL) AND (product_id IS NULL) AND (billing IS NULL) AND (valid_until IS NULL) AND (checked_at IS NULL) AND (completed_at IS NULL) AND (auto_renew_enabled IS NULL) AND (observation_nonce IS NULL) AND (observation_hash IS NULL)) OR ((state <> 'checking'::text) AND (original_transaction_id IS NOT NULL) AND (transaction_id IS NOT NULL) AND (product_id IS NOT NULL) AND (billing IS NOT NULL) AND (checked_at IS NOT NULL) AND isfinite(checked_at) AND (completed_at IS NOT NULL) AND isfinite(completed_at) AND (auto_renew_enabled IS NOT NULL) AND (observation_nonce IS NOT NULL) AND (observation_hash IS NOT NULL) AND (((state = ANY (ARRAY['active'::text, 'grace_period'::text])) AND (valid_until IS NOT NULL) AND isfinite(valid_until) AND (valid_until > checked_at)) OR ((state <> ALL (ARRAY['active'::text, 'grace_period'::text])) AND (valid_until IS NULL))))))"
+        },
+        {
+          "name": "hof_store_entitlements_check_nonce_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((check_nonce <> '00000000-0000-0000-0000-000000000000'::uuid))"
+        },
+        {
+          "name": "hof_store_entitlements_check_started_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(check_started_at))"
+        },
+        {
+          "name": "hof_store_entitlements_environment_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((environment = ANY (ARRAY['Production'::text, 'Sandbox'::text])))"
+        },
+        {
+          "name": "hof_store_entitlements_environment_checking_original_trans_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (environment, checking_original_transaction_id, owner_id, app_account_token) REFERENCES public.hof_apple_subscription_owners(environment, original_transaction_id, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_store_entitlements_environment_original_transaction_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (environment, original_transaction_id, owner_id, app_account_token) REFERENCES public.hof_apple_subscription_owners(environment, original_transaction_id, owner_id, app_account_token)"
+        },
+        {
+          "name": "hof_store_entitlements_intent_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (intent_id) REFERENCES public.hof_native_purchase_reservations(intent_id)"
+        },
+        {
+          "name": "hof_store_entitlements_observation_hash_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((observation_hash ~ '^[a-f0-9]{64}$'::text))"
+        },
+        {
+          "name": "hof_store_entitlements_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (owner_id, environment)"
+        },
+        {
+          "name": "hof_store_entitlements_product_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((product_id ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$'::text))"
+        },
+        {
+          "name": "hof_store_entitlements_state_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((state = ANY (ARRAY['checking'::text, 'active'::text, 'grace_period'::text, 'expired'::text, 'billing_retry'::text, 'revoked'::text, 'superseded'::text])))"
+        },
+        {
+          "name": "hof_store_entitlements_transaction_id_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((transaction_id ~ '^[1-9][0-9]{0,39}$'::text))"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_store_verification_leases",
+      "exists": true,
+      "columns": [
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "intent_id",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "lease_token",
+          "type": "uuid",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "lease_until",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "next_allowed_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": false
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_store_verification_leases_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_store_verification_leases_pkey ON public.hof_store_verification_leases USING btree (owner_id)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_store_verification_leases_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((lease_until >= started_at) AND (next_allowed_at >= started_at) AND ((finished_at IS NULL) OR (isfinite(finished_at) AND (finished_at >= started_at)))))"
+        },
+        {
+          "name": "hof_store_verification_leases_intent_id_owner_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (intent_id, owner_id) REFERENCES public.hof_native_purchase_reservations(intent_id, owner_id)"
+        },
+        {
+          "name": "hof_store_verification_leases_lease_token_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK ((lease_token <> '00000000-0000-0000-0000-000000000000'::uuid))"
+        },
+        {
+          "name": "hof_store_verification_leases_lease_until_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(lease_until))"
+        },
+        {
+          "name": "hof_store_verification_leases_next_allowed_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(next_allowed_at))"
+        },
+        {
+          "name": "hof_store_verification_leases_owner_id_fkey",
+          "type": "f",
+          "validated": true,
+          "definition": "FOREIGN KEY (owner_id) REFERENCES public.hof_store_accounts(owner_id)"
+        },
+        {
+          "name": "hof_store_verification_leases_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (owner_id)"
+        },
+        {
+          "name": "hof_store_verification_leases_started_at_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(started_at))"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": false,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    },
+    {
+      "rls": {
+        "forced": false,
+        "enabled": true
+      },
+      "name": "public.hof_store_verification_windows",
+      "exists": true,
+      "columns": [
+        {
+          "name": "scope_key",
+          "type": "text",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "grants": [],
+          "default": null,
+          "notNull": true
+        },
+        {
+          "name": "attempts",
+          "type": "integer",
+          "grants": [
+            {
+              "role": "service_role",
+              "grantable": false,
+              "privilege": "UPDATE"
+            }
+          ],
+          "default": null,
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "hof_store_verification_window_age",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE INDEX hof_store_verification_window_age ON public.hof_store_verification_windows USING btree (window_start)"
+        },
+        {
+          "name": "hof_store_verification_windows_pkey",
+          "ready": true,
+          "valid": true,
+          "definition": "CREATE UNIQUE INDEX hof_store_verification_windows_pkey ON public.hof_store_verification_windows USING btree (scope_key, window_start)"
+        }
+      ],
+      "policies": [],
+      "triggers": [],
+      "constraints": [
+        {
+          "name": "hof_store_verification_windows_attempts_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((attempts >= 1) AND (attempts <= 30)))"
+        },
+        {
+          "name": "hof_store_verification_windows_pkey",
+          "type": "p",
+          "validated": true,
+          "definition": "PRIMARY KEY (scope_key, window_start)"
+        },
+        {
+          "name": "hof_store_verification_windows_scope_key_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (((scope_key = 'workspace'::text) OR (scope_key ~ '^owner:[a-f0-9-]{36}$'::text)))"
+        },
+        {
+          "name": "hof_store_verification_windows_window_start_check",
+          "type": "c",
+          "validated": true,
+          "definition": "CHECK (isfinite(window_start))"
+        }
+      ],
+      "permissions": {
+        "anon": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "service_role": {
+          "DELETE": true,
+          "INSERT": true,
+          "SELECT": true,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        },
+        "authenticated": {
+          "DELETE": false,
+          "INSERT": false,
+          "SELECT": false,
+          "UPDATE": false,
+          "TRIGGER": false,
+          "TRUNCATE": false,
+          "REFERENCES": false
+        }
+      },
+      "tableGrants": [
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "MAINTAIN"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "REFERENCES"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "SELECT"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRIGGER"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "TRUNCATE"
+        },
+        {
+          "role": "TABLE_OWNER",
+          "grantable": false,
+          "privilege": "UPDATE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "DELETE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "INSERT"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "SELECT"
+        }
+      ],
+      "publicGrants": []
+    }
+  ],
+  "contract": "hof-store-purchase-schema-v13",
+  "routines": [
+    {
+      "name": "public.hof_abandon_unstarted_native_purchase(uuid,uuid,text,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "acb1b3a3ea2b2e3b5b28ab98752ae5ea",
+      "returns": "boolean",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_request_hash text, p_app_account_token uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_adopt_google_initial_check(uuid,uuid,text,uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "60596e00fa4b74bf29b3b4d37fbef3af",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_request_hash text, p_lease_token uuid, p_token_sha256 text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_apply_apple_entitlement(uuid,uuid,uuid,text,text,text,text,text,timestamp with time zone,boolean,timestamp with time zone)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "04e336a21586adecf3db5ef1f6c09acf",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_nonce uuid, p_original text, p_transaction text, p_product text, p_billing text, p_state text, p_valid_until timestamp with time zone, p_auto_renew boolean, p_checked_at timestamp with time zone",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_apply_apple_initial_entitlement(uuid,uuid,uuid,uuid,text,text,text,text,text,timestamp with time zone,boolean,timestamp with time zone)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "9a6c8865fa546f6dcfd3b108e3b9ceb1",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_nonce uuid, p_lease_token uuid, p_original text, p_transaction text, p_product text, p_billing text, p_state text, p_valid_until timestamp with time zone, p_auto_renew boolean, p_checked_at timestamp with time zone",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_apply_google_entitlement(uuid,uuid,text,text,uuid,uuid,text,text,text,text,boolean,timestamp with time zone,boolean,timestamp with time zone)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "c8244609b51b0db26f509091d343015d",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_environment text, p_token_sha256 text, p_check_nonce uuid, p_lease_token uuid, p_product text, p_base_plan text, p_billing text, p_state text, p_acknowledged boolean, p_valid_until timestamp with time zone, p_auto_renew boolean, p_checked_at timestamp with time zone",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_begin_native_purchase(uuid,uuid,text,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "0c8988e6defcb33c9d7ef846dc2b27c3",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_request_hash text, p_app_account_token uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_bind_apple_subscription_owner(uuid,uuid,text,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "99f6649d0aa9b7b302cc996865b30143",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_app_account_token uuid, p_environment text, p_original_transaction_id text, p_receipt_sha256 text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_bind_google_subscription_owner(uuid,uuid,uuid,text,text,text,text,text,text,text,text,timestamp with time zone)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "4151c2d2764527e82fcffb9cc07e15c7",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_app_account_token uuid, p_environment text, p_token_sha256 text, p_linked_sha256 text, p_product text, p_base_plan text, p_billing text, p_key_id text, p_ciphertext text, p_observed_at timestamp with time zone",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_claim_apple_initial_verification(uuid,uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "d30eceaeba68a664159fa3cce651af99",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_request_hash text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_claim_apple_purchase_recovery(uuid,uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "ea42192c6adb66e8fad3d27ff2716358",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_environment text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_claim_google_acknowledgement(uuid,uuid,text,text,uuid,uuid,timestamp with time zone)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "781d88fbc1023ac9166a735983bb3d88",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_environment text, p_token_sha256 text, p_check_nonce uuid, p_lease_token uuid, p_checked_at timestamp with time zone",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_claim_google_initial_verification(uuid,uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "f061dbb1879e418e97517516bb197978",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_request_hash text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_claim_packet_generation(uuid,uuid,text,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "06f9b6d358c3715c358cf6283f4de211",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=pg_catalog"
+      ],
+      "arguments": "p_user uuid, p_offer uuid, p_answers_hash text, p_attempt uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_complete_packet_generation(uuid,text,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "d0b77f3e9cea4cdedb0edc17a767fd64",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=pg_catalog"
+      ],
+      "arguments": "p_user uuid, p_key text, p_attempt uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_confirm_google_purchase_acknowledgement(uuid,uuid,text,text,uuid,uuid,timestamp with time zone)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "95b9f5bcc5a0d00d264199110390f9f1",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_environment text, p_token_sha256 text, p_check_nonce uuid, p_lease_token uuid, p_checked_at timestamp with time zone",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_effective_agent_subscription(uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "00c37f2ae93681f2815050877c302c58",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid",
+      "volatility": "s",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_finish_apple_purchase_recovery(uuid,uuid,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "2f0e6e8847c9a33b34bcdb450511db14",
+      "returns": "boolean",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_lease_token uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_finish_store_verification(uuid,uuid,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "2f0e6e8847c9a33b34bcdb450511db14",
+      "returns": "boolean",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_lease_token uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_get_google_subscription_owner(uuid,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "f3a0ef0f4e34c082848455ef01c4a4e4",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_environment text, p_token_sha256 text",
+      "volatility": "s",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_get_or_create_store_account(uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "affeddce77b22aad5211cd75473155ac",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_google_purchase_recovery_context(uuid,uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "e73b25c0782e78c8f22aff5172a2bce6",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_environment text",
+      "volatility": "s",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_guard_native_purchase_reservation()",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "4a49f73f724081c73af0d4f37de19696",
+      "returns": "trigger",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": false,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_packet_usage_summary(uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "e025654dff242dde2bcae9c9f4508a88",
+      "returns": "jsonb",
+      "language": "sql",
+      "settings": [
+        "search_path=pg_catalog"
+      ],
+      "arguments": "p_user uuid",
+      "volatility": "s",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_prepare_apple_entitlement_check(uuid,uuid,text,uuid,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "01a338ae7481ec5592cc05f1ba11a134",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_request_hash text, p_app_account_token uuid, p_original text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_prepare_google_purchase_check(uuid,uuid,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "fa23545c25bf78c7afcbb22304876004",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_intent uuid, p_environment text, p_token_sha256 text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_release_unrendered_packet(uuid,text,uuid)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "fe47a28463beabd248d73fa2d2ae2572",
+      "returns": "boolean",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=pg_catalog"
+      ],
+      "arguments": "p_user uuid, p_key text, p_attempt uuid",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_reserve_google_purchase_v2(uuid,uuid,text,text,text,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "625872a0632ce9226f42ee00cb0370c9",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_app_account_token uuid, p_environment text, p_product_id text, p_base_plan_id text, p_billing text, p_request_hash text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_reserve_native_purchase(uuid,uuid,text,text,text,text,text)",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "55d5861f54211622b919161fefa6bc60",
+      "returns": "jsonb",
+      "language": "plpgsql",
+      "settings": [
+        "search_path=\"\""
+      ],
+      "arguments": "p_owner uuid, p_app_account_token uuid, p_store text, p_environment text, p_product_id text, p_billing text, p_request_hash text",
+      "volatility": "v",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    },
+    {
+      "name": "public.hof_store_purchase_schema_snapshot()",
+      "grants": [
+        {
+          "role": "FUNCTION_OWNER",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        },
+        {
+          "role": "service_role",
+          "grantable": false,
+          "privilege": "EXECUTE"
+        }
+      ],
+      "strict": false,
+      "bodyMd5": "c4dd3c08743bf67c9b6e579f0a7cab52",
+      "returns": "jsonb",
+      "language": "sql",
+      "settings": [
+        "search_path=pg_catalog"
+      ],
+      "arguments": "",
+      "volatility": "s",
+      "permissions": {
+        "anon": false,
+        "service_role": true,
+        "authenticated": false
+      },
+      "securityDefiner": false
+    }
+  ],
+  "legacyFields": [
+    {
+      "name": "cancel_at",
+      "type": "timestamp with time zone",
+      "exists": true,
+      "notNull": false,
+      "serviceSelect": true
+    },
+    {
+      "name": "cancel_at_period_end",
+      "type": "boolean",
+      "exists": true,
+      "notNull": false,
+      "serviceSelect": true
+    },
+    {
+      "name": "current_period_end",
+      "type": "timestamp with time zone",
+      "exists": true,
+      "notNull": false,
+      "serviceSelect": true
+    },
+    {
+      "name": "packet_limit",
+      "type": "integer",
+      "exists": true,
+      "notNull": true,
+      "serviceSelect": true
+    },
+    {
+      "name": "plan",
+      "type": "text",
+      "exists": true,
+      "notNull": true,
+      "serviceSelect": true
+    },
+    {
+      "name": "role",
+      "type": "text",
+      "exists": true,
+      "notNull": true,
+      "serviceSelect": true
+    },
+    {
+      "name": "trial_ends_at",
+      "type": "timestamp with time zone",
+      "exists": true,
+      "notNull": false,
+      "serviceSelect": true
+    }
+  ],
+  "routineOverloads": [],
+  "snapshotPermissions": {
+    "anon": false,
+    "service_role": true,
+    "authenticated": false
+  }
+}

@@ -7,6 +7,22 @@ WORKFLOW = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf
 
 
 class GoldenRenderWorkflowTests(unittest.TestCase):
+    def test_native_regressions_cannot_be_dropped_from_the_release_branch(self):
+        self.assertRegex(WORKFLOW, r'uses: actions/setup-node@[0-9a-f]{40}')
+        self.assertIn("node-version: '26.5.0'", WORKFLOW)
+        self.assertIn('cache-dependency-path: mobile/package-lock.json', WORKFLOW)
+        self.assertIn('run: npm ci --prefix mobile --ignore-scripts --no-audit --no-fund', WORKFLOW)
+        self.assertIn('run: npm --prefix mobile test', WORKFLOW)
+        self.assertLess(WORKFLOW.index('Install locked native test dependencies'), WORKFLOW.index('Run native application tests'))
+        self.assertLess(WORKFLOW.index('Run native application tests'), WORKFLOW.index('Check approved golden packet rendering'))
+        self.assertIn("EXPO_NO_TELEMETRY: '1'", WORKFLOW)
+        self.assertIn("EXPO_OFFLINE: '1'", WORKFLOW)
+        self.assertIn('contents: read', WORKFLOW)
+        self.assertIn('runs-on: ubuntu-latest', WORKFLOW)
+        self.assertNotIn('pull_request_target:', WORKFLOW)
+        self.assertNotIn('continue-on-error:', WORKFLOW)
+        self.assertNotIn('secrets.', WORKFLOW)
+
     def test_ci_runs_approved_render_regression_after_unit_tests(self):
         self.assertIn("Check approved golden packet rendering", WORKFLOW)
         self.assertIn("run: python scripts/check_golden_packet_rendering.py --cross-platform", WORKFLOW)

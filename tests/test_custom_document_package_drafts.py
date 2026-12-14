@@ -170,6 +170,8 @@ class CustomDocumentPackageDraftTests(unittest.TestCase):
         self.assertIn("version=eq.4", args[0])
         self.assertIn("status=eq.draft", args[0])
         self.assertIn("signwell_document_id=is.null", args[0])
+        self.assertIn("sent_at=is.null", args[0])
+        self.assertIn("signwell_delivery_journal=is.null", args[0])
         self.assertEqual(kwargs["json"]["version"], 5)
         self.assertNotIn("client_request_id", kwargs["json"])
         self.assertEqual(result["version"], 5)
@@ -191,6 +193,17 @@ class CustomDocumentPackageDraftTests(unittest.TestCase):
         self.assertTrue(result["sent"])
         self.assertTrue(result["deliveryTracked"])
         self.assertNotIn("signwell_document_id", result)
+
+    def test_read_exposes_only_pending_creation_flag_not_private_attempt_data(self):
+        for journal, document_id, expected in [(None, None, False),
+                ({'phase': 'creating', 'attempt_id': 'PRIVATE', 'recipients': [{'email': 'PRIVATE'}]}, None, True),
+                ({'phase': 'creating'}, 'PRIVATE', False), ({'phase': 'prepared'}, None, False), ('PRIVATE', None, False)]:
+            row = {**self.response_row(), 'signwell_delivery_journal': journal, 'signwell_document_id': document_id}
+            with self.subTest(expected=expected), patch.object(API, '_get', AsyncMock(return_value=[row])) as get:
+                result = asyncio.run(API._get_agent_document_package_draft({'id': 'agent-7'}, row['id']))
+            self.assertIs(result['creationPending'], expected)
+            self.assertIn('agent_user_id=eq.agent-7', get.await_args.args[0])
+            self.assertNotIn('signwell_delivery_journal', result); self.assertNotIn('PRIVATE', str(result))
 
     def test_recent_draft_list_is_bounded_owner_scoped_and_omits_email(self):
         row = self.response_row()

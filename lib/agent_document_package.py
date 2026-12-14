@@ -352,3 +352,43 @@ def build_multifile_envelope(documents, recipient_groups, *, package_id, test_mo
             json.dumps(controls, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
         ).hexdigest()
     return payload
+
+
+def package_purchase_addendum_signers(draft, package):
+    """Bind both addendum signer groups to the package's own client side and contacts.
+
+    Opposing names/emails are explicitly saved on this prepared form. This does
+    not broaden compatibility between different signer groups or add authority
+    to an old draft without signing contacts.
+    """
+    data = draft.get('agreement_data') or {}
+    transaction = package.get('transaction_type')
+    if draft.get('form_code') not in {'TXR-1905','TXR-1948','TXR-1917','TXR-1954','TXR-1953','TXR-1919','TXR-1914'} or transaction not in {'buyer','seller'}:
+        raise ValueError('Choose a Buyer or Seller addendum package.')
+    if not draft.get('agent_user_id') or draft.get('agent_user_id')!=package.get('agent_user_id'):
+        raise PermissionError('The addendum and package must belong to the same agent.')
+    _, buyers, sellers = _party_group(draft)
+    names = list(buyers + sellers)
+    if not 1<=len(buyers)<=2 or not 1<=len(sellers)<=2 or any(len(name)>180 for name in names) or len({name.casefold() for name in names})!=len(names):
+        raise ValueError('Confirm one or two distinct Buyers and Sellers.')
+    emails = data.get('client_emails')
+    if (draft.get('client_names') != names or not isinstance(emails,list) or len(emails)!=len(names)
+            or any(not isinstance(email,str) or len(email)>254 or email!=email.strip().lower()
+                   or not re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',email) for email in emails)
+            or len(set(emails))!=len(emails)):
+        raise ValueError('Prepare and confirm a signing email for every Buyer and Seller.')
+    info = package.get('client_info') or {}
+    parties = info.get('parties') or []
+    side = list(buyers if transaction=='buyer' else sellers)
+    offset = 0 if transaction=='buyer' else len(buyers)
+    if (not parties or [party.get('name') for party in parties]!=side
+            or [party.get('email') for party in parties]!=emails[offset:offset+len(side)]):
+        raise ValueError('The addendum must use the clients and emails saved in this package.')
+    address = ' '.join(str(info.get('propertyAddress') or '').split()).casefold()
+    if address and address != ' '.join(str(data.get('property_address') or '').split()).casefold():
+        raise ValueError('Choose the addendum for this package property.')
+    return names, list(emails)
+
+
+# Backward-compatible name for the first client of the shared contact binding.
+package_mineral_signers = package_purchase_addendum_signers

@@ -38,14 +38,14 @@ class PwaBaselineTests(unittest.TestCase):
 
     def test_html_exposes_install_metadata_and_registers_the_worker(self):
         self.assertIn('rel="manifest" href="/manifest.webmanifest"', INDEX)
-        self.assertIn('name="theme-color" content="#173f35"', INDEX)
+        self.assertIn('name="theme-color" content="#0d1f35"', INDEX)
         self.assertIn('viewport-fit=cover', INDEX)
         self.assertIn("navigator.serviceWorker.register('/service-worker.js'", INDEX)
 
     def test_public_conversion_pages_keep_the_pwa_brand_chrome_color(self):
         for filename in ("agents.html", "buyers.html", "sellers.html", "partners.html", "directory.html", "ondemand.html", "investors.html", "texas-fsbo-guide.html", "texas-agent-offer-workflow.html", "texas-homebuyer-offer-guide.html", "texas-investor-offer-guide.html", "texas-agent-form-library.html", "texas-seller-financing-guide.html", "texas-buyer-representation-guide.html", "texas-flat-fee-mls-guide.html", "texas-seller-net-proceeds-calculator.html", "texas-fsbo-closing-checklist.html"):
             html = (ROOT / filename).read_text(encoding="utf-8")
-            self.assertIn('<meta name="theme-color" content="#173f35"', html)
+            self.assertIn('<meta name="theme-color" content="#0d1f35"', html)
 
     def test_public_acquisition_pages_expose_the_installable_manifest(self):
         for filename in ("agents.html", "buyers.html", "sellers.html", "partners.html", "directory.html", "ondemand.html", "investors.html", "texas-fsbo-guide.html", "texas-agent-offer-workflow.html", "texas-homebuyer-offer-guide.html", "texas-investor-offer-guide.html", "texas-agent-form-library.html", "texas-buyer-representation-guide.html", "texas-flat-fee-mls-guide.html", "texas-seller-net-proceeds-calculator.html", "texas-fsbo-closing-checklist.html"):
@@ -83,7 +83,7 @@ class PwaBaselineTests(unittest.TestCase):
         self.assertEqual(MANIFEST["start_url"], "/")
         self.assertEqual(MANIFEST["scope"], "/")
         self.assertEqual(MANIFEST["launch_handler"]["client_mode"], ["navigate-existing", "auto"])
-        self.assertEqual(MANIFEST["theme_color"], "#173f35")
+        self.assertEqual(MANIFEST["theme_color"], "#0d1f35")
         self.assertEqual(
             [(item["name"], item["url"]) for item in MANIFEST["shortcuts"][:4]],
             [

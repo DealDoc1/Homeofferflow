@@ -25,7 +25,7 @@
     if (docs.length >= 5 || attachment.size > 2 * 1024 * 1024 || docs.reduce((n,d)=>n+Number(d.size || 0),0) + attachment.size > 2.5 * 1024 * 1024)
       throw Error('This packet has reached its PDF size or file limit. Remove a file before adding this disclosure.');
   }
-  const selectionKeys=['purchaseSellerDisclosureId','purchaseSellerDisclosureRevision','purchaseSellerDisclosureFingerprint','purchaseSellerDisclosureSummary'];
+  const selectionKeys=['purchaseSellerDisclosureId','purchaseSellerDisclosureRevision','purchaseSellerDisclosureFingerprint','purchaseSellerDisclosureSummary','purchaseSignedDisclosureId','purchaseSignedDisclosureSha256','purchaseSignedDisclosureSummary'];
   const offerData=()=>typeof state!=='undefined'?state.data:null;
   let previewCache=null;
   function clearSelection(){const data=offerData();if(data)selectionKeys.forEach(key=>delete data[key]);previewCache=null;}
@@ -57,8 +57,13 @@
     const data=offerData();
     ['purchaseDisclosureSelection','purchaseDisclosureReview'].forEach(id=>{
       const box=document.getElementById(id);if(!box)return;
-      box.replaceChildren();box.hidden=!data?.purchaseSellerDisclosureId
-        ||data.purchaseSellerDisclosureSummary?.ownerId&&data.purchaseSellerDisclosureSummary.ownerId!==context().user;if(box.hidden)return;
+      box.replaceChildren();box.hidden=!(data?.purchaseSellerDisclosureId||data?.purchaseSignedDisclosureId)
+        ||(data.purchaseSellerDisclosureSummary||data.purchaseSignedDisclosureSummary)?.ownerId&&(data.purchaseSellerDisclosureSummary||data.purchaseSignedDisclosureSummary).ownerId!==context().user;if(box.hidden)return;
+      if(!data.purchaseSellerDisclosureId&&data.purchaseSignedDisclosureId){
+        const notice=document.createElement('p');notice.textContent='A saved seller-signed disclosure was selected. Retrieve its current PDF before preparing this offer.';box.appendChild(notice);
+        const choose=document.createElement('button');choose.type='button';choose.className='btn-secondary';choose.textContent='Retrieve saved disclosure';choose.addEventListener('click',()=>root.hofChooseSavedDisclosure(choose));box.appendChild(choose);
+        const remove=document.createElement('button');remove.type='button';remove.className='btn-secondary';remove.textContent='Remove selection';remove.addEventListener('click',async()=>{const initial=context();clearSelection();root.hofRenderPurchaseDisclosureSelection();root.saveDraft?.();const saved=await root.saveOfferDraftToSupabase?.('Draft');if(JSON.stringify(context())===JSON.stringify(initial)&&!saved?.id)root.setUploadedDisclosureStatus?.('Save the draft again to confirm the removed selection.');});box.appendChild(remove);return;
+      }
       const summary=data.purchaseSellerDisclosureSummary||{};
       const address=String(summary.propertyAddress||'').trim();
       const text=document.createElement('p');
@@ -152,7 +157,7 @@
               initial=now;initialData=offerData();
               const prepared=await fetchPreview(draft.id,token,initial.offer);if(!current()){close();return;}
               const blob=previewBlob(prepared);
-              const data=offerData();data.purchaseSellerDisclosureId=draft.id;data.purchaseSellerDisclosureRevision=prepared.reviewRevision;
+              clearSelection();const data=offerData();data.purchaseSellerDisclosureId=draft.id;data.purchaseSellerDisclosureRevision=prepared.reviewRevision;
               data.purchaseSellerDisclosureFingerprint=prepared.contentFingerprint;
               data.purchaseSellerDisclosureSummary={ownerId:initial.user,propertyAddress:draft.property_address,sellerNames:draft.seller_names||[],recipients:prepared.recipients};
               previewCache={key:draft.id+':'+prepared.contentFingerprint,context:JSON.stringify(initial),blob};

@@ -1,4 +1,4 @@
-import json, os, base64, hashlib, hmac, httpx, re, time, urllib.parse, uuid
+import json, os, base64, hashlib, hmac, httpx, re, time, urllib.parse, uuid, copy
 from datetime import datetime, timezone
 from io import BytesIO
 from http.server import BaseHTTPRequestHandler
@@ -1389,7 +1389,7 @@ build_signwell_fields = build_signwell_fields_20_19
 
 
 
-def create_signwell_signature_request(offer, pdf_bytes, *, record=None, user_id=None, disclosure_packet=None):
+def create_signwell_signature_request(offer, pdf_bytes, *, record=None, user_id=None, disclosure_packet=None, describe_only=False):
     """
     SignWell request for HomeOfferFlow.
 
@@ -1402,10 +1402,10 @@ def create_signwell_signature_request(offer, pdf_bytes, *, record=None, user_id=
         "api_key_present": bool(SIGNWELL_API_KEY)
     })
 
-    if not SIGNWELL_ENABLED:
+    if not describe_only and not SIGNWELL_ENABLED:
         return {"enabled": False, "skipped": "SIGNWELL_ENABLED is false"}
 
-    if not SIGNWELL_API_KEY:
+    if not describe_only and not SIGNWELL_API_KEY:
         return {"enabled": True, "ok": False, "error": "Missing SIGNWELL_API_KEY"}
 
     buyer_email = first_present(offer.get("buyerEmail"), offer.get("email"), "")
@@ -1460,6 +1460,9 @@ def create_signwell_signature_request(offer, pdf_bytes, *, record=None, user_id=
             recipients = merge_recipients(recipients, disclosure_packet)
         except ValueError as error:
             return {'enabled': True, 'ok': False, 'error': str(error)}
+
+    if describe_only:
+        return {'ok': True, 'recipients': recipients, 'applySigningOrder': False}
 
     filename_safe_addr = re.sub(r"[^A-Za-z0-9_\-]+", "_", str(addr)).strip("_") or "Offer"
     filename = f"HomeOfferFlow_Offer_{filename_safe_addr}.pdf"
@@ -2106,7 +2109,10 @@ Please comment or message me if you are available to help coordinate/show this p
         send_basic_email(buyer_email, "HomeOfferFlow Showing Request Received", customer_html)
 
 
-def prepare_offer_signing_record(offer, customer_email, *, user_id=None, checkout_session_id=None, packet_ready=True, persist_draft=False):
+_EXPECTED_VERSION_UNSET = object()
+
+
+def prepare_offer_signing_record(offer, customer_email, *, user_id=None, checkout_session_id=None, packet_ready=True, persist_draft=False, expected_version=_EXPECTED_VERSION_UNSET):
     """Resolve a stable server-authorized row before any signature invitation."""
     if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
         raise RuntimeError("Your offer could not be saved for signing. Please try again shortly.")
@@ -2132,6 +2138,10 @@ def prepare_offer_signing_record(offer, customer_email, *, user_id=None, checkou
         return rows[0] if isinstance(rows, list) and rows else None
 
     record = read()
+    if expected_version is not _EXPECTED_VERSION_UNSET and (
+            not record or record.get('last_updated') != expected_version):
+        from lib.owned_packet_input import OwnedPacketConflict
+        raise OwnedPacketConflict('This draft changed. Reopen its latest version before preparing the packet.')
     offer["_hofOfferId"] = identity
     if record and record.get("signwell_document_id"):
         return record
@@ -2160,9 +2170,10 @@ def prepare_offer_signing_record(offer, customer_email, *, user_id=None, checkou
     return record
 
 
-def render_subscribed_packet(offer, user_id, customer_email=""):
+def render_subscribed_packet(offer, user_id, customer_email="", *, expected_version=_EXPECTED_VERSION_UNSET):
     """Use the same server-owned allowance for browser generation and downloads."""
-    record = prepare_offer_signing_record(offer, customer_email, user_id=user_id, packet_ready=False)
+    record = prepare_offer_signing_record(offer, customer_email, user_id=user_id, packet_ready=False,
+        **({} if expected_version is _EXPECTED_VERSION_UNSET else {'expected_version': expected_version}))
     if not record.get('id') or record.get('user_id') != user_id:
         raise PacketGenerationPending('Your saved offer could not be verified for this account.')
     if record.get('signwell_document_id') and packet_answers_hash(record.get('offer_data') or {}) != packet_answers_hash(offer):
@@ -2175,13 +2186,17 @@ def render_subscribed_packet(offer, user_id, customer_email=""):
     # Only the completed reservation may mark a draft as generated. A failed
     # status save leaves its usage receipt intact for a no-charge retry.
     try:
-        record = prepare_offer_signing_record(offer, customer_email, user_id=user_id)
+        record = prepare_offer_signing_record(offer, customer_email, user_id=user_id,
+            **({} if expected_version is _EXPECTED_VERSION_UNSET else {'expected_version': record.get('last_updated')}))
     except Exception as error:
+        from lib.owned_packet_input import OwnedPacketConflict
+        if isinstance(error, OwnedPacketConflict):
+            raise
         raise PacketGenerationPending('Your packet was prepared, but its saved status needs a check. Open My Offers before trying again.') from error
     return result['pdf_bytes'], record, result['usage']
 
 
-def render_subscribed_purchase_disclosure(offer, user_id, customer_email=''):
+def render_subscribed_purchase_disclosure(offer, user_id, customer_email='', *, expected_version=_EXPECTED_VERSION_UNSET):
     """Use existing owned persistence/allowance, with a server-only disclosure plan."""
     from lib.purchase_disclosure_store import PurchaseDisclosureStore
     from lib.purchase_disclosure_execution import DisclosureNotReady
@@ -2189,7 +2204,8 @@ def render_subscribed_purchase_disclosure(offer, user_id, customer_email=''):
     # A browser may select an ID/version, but never supply a trusted inclusion recipe.
     offer.pop(RECIPE_KEY, None)
     offer.pop(signwell_delivery.JOURNAL_KEY, None)
-    record = prepare_offer_signing_record(offer, customer_email, user_id=user_id, packet_ready=False, persist_draft=True)
+    record = prepare_offer_signing_record(offer, customer_email, user_id=user_id, packet_ready=False, persist_draft=True,
+        **({} if expected_version is _EXPECTED_VERSION_UNSET else {'expected_version': expected_version}))
     if record.get('id') is None or record.get('user_id') != user_id:
         raise PacketGenerationPending('Your saved offer could not be confirmed.')
     if record.get('signwell_document_id'):
@@ -2227,8 +2243,12 @@ def render_subscribed_purchase_disclosure(offer, user_id, customer_email=''):
     result = render_packet_with_usage(user_id=user_id, offer_id=record['id'], answers_hash=packet_answers_hash(offer),
         render=render, store=PacketGenerationStore(supabase_url=SUPABASE_URL, service_key=SUPABASE_SERVICE_ROLE_KEY))
     try:
-        record = prepare_offer_signing_record(offer, customer_email, user_id=user_id)
+        record = prepare_offer_signing_record(offer, customer_email, user_id=user_id,
+            **({} if expected_version is _EXPECTED_VERSION_UNSET else {'expected_version': record.get('last_updated')}))
     except Exception as error:
+        from lib.owned_packet_input import OwnedPacketConflict
+        if isinstance(error, OwnedPacketConflict):
+            raise
         raise PacketGenerationPending('Your packet was prepared, but its saved status needs a check. Open My Offers before trying again.') from error
     return result['pdf_bytes'], record, result['usage'], prepared
 
@@ -2378,7 +2398,7 @@ def handle_checkout(event, subscription_user_id=None):
     }
 
 
-def retry_unsent_offer_signature(offer_id, user_id):
+def retry_unsent_offer_signature(offer_id, user_id, *, expected_version=_EXPECTED_VERSION_UNSET, expected_fingerprint=None):
     """Create a buyer-side SignWell request for an already generated owned offer.
 
     This never repeats checkout fulfillment, emails another PDF, or consumes
@@ -2393,35 +2413,90 @@ def retry_unsent_offer_signature(offer_id, user_id):
     headers = {"apikey": SUPABASE_SERVICE_ROLE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"}
     response = httpx.get(
         f"{SUPABASE_URL}/rest/v1/hof_offers",
-        params={"id": f"eq.{offer_uuid}", "user_id": f"eq.{user_id}", "select": "id,user_id,status,signwell_document_id,offer_data,last_updated", "limit": "1"},
+        params={"id": f"eq.{offer_uuid}", "user_id": f"eq.{user_id}", "select": "id,user_id,status,signwell_document_id,offer_data,last_updated,deleted_at,generated_at", "deleted_at": "is.null", "limit": "1"},
         headers=headers, timeout=20,
     )
     rows = response.json() if response.status_code == 200 else []
     if not rows:
         raise PermissionError("That offer is unavailable.")
     record = rows[0]
+    if record.get('id') != offer_uuid or record.get('user_id') != user_id or record.get('deleted_at'):
+        raise PermissionError('That offer is unavailable.')
+    if expected_version is not _EXPECTED_VERSION_UNSET:
+        from lib.owned_packet_input import OwnedPacketConflict
+        from lib.packet_review_identity import packet_review_identity
+        if (record.get('last_updated') != expected_version or not isinstance(expected_fingerprint, str)
+                or not re.fullmatch('[0-9a-f]{64}', expected_fingerprint)
+                or packet_review_identity(record.get('offer_data') or {}) != expected_fingerprint):
+            raise OwnedPacketConflict('The packet changed. Reopen its PDF and recipient details before sending.')
     journal = (record.get("offer_data") or {}).get(signwell_delivery.JOURNAL_KEY)
     if record.get("signwell_document_id") and not isinstance(journal, dict):
         raise ValueError("This offer already has a signature request. Refresh its status instead.")
     if not record.get("signwell_document_id") and str(record.get("status") or "").lower() not in {"generated", "generation failed"}:
         raise ValueError("Only a generated offer without a signature request can be retried.")
-    offer = dict(record.get("offer_data") or {})
+    offer = copy.deepcopy(record.get("offer_data") or {})
     offer.pop("signwell", None)
     offer.pop("backend_saved", None)
     hydrate_paragraph4_sources(offer)
     validate_supported_offer(offer)
     if isinstance(offer.get('purchaseDisclosurePacket'), dict):
         prepared = reconstruct_purchase_disclosure_packet(record, offer, user_id)
-        signing = create_signwell_signature_request(offer, prepared.pdf, record=record, user_id=user_id, disclosure_packet=prepared)
+        pdf = prepared.pdf
+        if expected_version is not _EXPECTED_VERSION_UNSET and packet_review_identity(offer) != expected_fingerprint:
+            raise OwnedPacketConflict('The document version changed. Review the packet before sending.')
+        signing = create_signwell_signature_request(offer, pdf, record=record, user_id=user_id, disclosure_packet=prepared)
     else:
-        signing = create_signwell_signature_request(offer, fill_and_merge(offer), record=record, user_id=user_id)
-    return {"ok": bool(signing.get("ok")), "signwell": signing,
+        pdf = fill_and_merge(offer)
+        if expected_version is not _EXPECTED_VERSION_UNSET and packet_review_identity(offer) != expected_fingerprint:
+            raise OwnedPacketConflict('The document version changed. Review the packet before sending.')
+        signing = create_signwell_signature_request(offer, pdf, record=record, user_id=user_id)
+    return {"offerId": record["id"], "ok": bool(signing.get("ok")), "signwell": signing,
             "documentId": extract_signwell_document_id(signing),
             "message": signing.get("message"), "error": signing.get("error"),
             "deliveryUnconfirmed": bool(signing.get("deliveryUnconfirmed"))}
 
 
-def print_owned_offer(offer_id, user_id):
+def describe_owned_offer_packet(payload, user_id):
+    from lib.owned_packet_input import OwnedPacketConflict
+    from lib.owned_packet_store import OwnedPacketStore
+    from lib.packet_review_identity import packet_review_identity
+    if (set(payload) - {'action', 'offerId', 'expectedLastUpdated'} or 'expectedLastUpdated' not in payload):
+        raise ValueError('Choose a prepared packet and its version.')
+    try:
+        identity = str(uuid.UUID(str(payload.get('offerId'))))
+    except (ValueError, TypeError, AttributeError):
+        raise ValueError('Choose a prepared packet.') from None
+    record = OwnedPacketStore(url=SUPABASE_URL, key=SUPABASE_SERVICE_ROLE_KEY).offer(identity, user_id)
+    if not record or record.get('id') != identity or record.get('user_id') != user_id or record.get('deleted_at'):
+        raise PermissionError('That offer is unavailable.')
+    version = payload['expectedLastUpdated']
+    if version is not None and (not isinstance(version, str) or not version or len(version) > 128):
+        raise ValueError('The saved packet version is required.')
+    if record.get('last_updated') != version:
+        raise OwnedPacketConflict('This packet changed. Reopen its latest saved version.')
+    answers = record.get('offer_data')
+    if (not isinstance(answers, dict) or not answers or
+            str(record.get('status') or '').lower() in {'draft', 'generating'} or
+            str(record.get('status') or '').lower() == 'generation failed' and not record.get('generated_at')):
+        raise ValueError('Prepare the packet before reviewing its signing recipients.')
+    offer = copy.deepcopy(answers); offer.pop('signwell', None); offer.pop('backend_saved', None)
+    prepared = None
+    if isinstance(offer.get('purchaseDisclosurePacket'), dict):
+        hydrate_paragraph4_sources(offer)
+        prepared = reconstruct_purchase_disclosure_packet(record, offer, user_id)
+    plan = create_signwell_signature_request(offer, b'', record=record, user_id=user_id,
+        disclosure_packet=prepared, describe_only=True)
+    if plan.get('ok') is not True:
+        raise ValueError('Check the saved signing recipients before sending.')
+    pending = list(prepared.pending) if prepared is not None else []
+    return {'offerId': identity, 'last_updated': version,
+        'packetFingerprint': packet_review_identity(answers), 'recipients': plan['recipients'],
+        'applySigningOrder': False, 'pendingDocuments': ['seller_disclosure'] if pending else [],
+        'readyForDelivery': not record.get('signwell_document_id') and signwell_delivery.JOURNAL_KEY not in answers
+            and str(record.get('status') or '').lower() == 'generated'}
+
+
+def print_owned_offer(offer_id, user_id, *, expected_version=_EXPECTED_VERSION_UNSET, expected_fingerprint=None):
     from lib.offer_printing import unsigned_offer_copy
 
     def load(identity, owner):
@@ -2429,13 +2504,21 @@ def print_owned_offer(offer_id, user_id):
             raise RuntimeError('Offer documents are temporarily unavailable.')
         response = httpx.get(f'{SUPABASE_URL}/rest/v1/hof_offers',
             params={'id': 'eq.' + identity, 'user_id': 'eq.' + owner,
-                    'select': 'id,user_id,status,signwell_document_id,offer_data', 'limit': '1'},
+                    'select': 'id,user_id,status,signwell_document_id,last_updated,offer_data', 'limit': '1'},
             headers={'apikey': SUPABASE_SERVICE_ROLE_KEY,
                      'Authorization': 'Bearer ' + SUPABASE_SERVICE_ROLE_KEY}, timeout=20)
         if response.status_code != 200:
             raise RuntimeError('The saved offer could not be loaded.')
         rows = response.json()
-        return rows[0] if isinstance(rows, list) and len(rows) == 1 else None
+        record = rows[0] if isinstance(rows, list) and len(rows) == 1 else None
+        if expected_version is not _EXPECTED_VERSION_UNSET and record:
+            from lib.owned_packet_input import OwnedPacketConflict
+            from lib.packet_review_identity import packet_review_identity
+            if (record.get('last_updated') != expected_version or not isinstance(expected_fingerprint, str)
+                    or not re.fullmatch('[0-9a-f]{64}', expected_fingerprint)
+                    or packet_review_identity(record.get('offer_data') or {}) != expected_fingerprint):
+                raise OwnedPacketConflict('This packet changed. Reopen its latest PDF before continuing.')
+        return record
 
     def render(answers, record):
         hydrate_paragraph4_sources(answers)
@@ -2445,6 +2528,26 @@ def print_owned_offer(offer_id, user_id):
         return fill_and_merge(answers)
 
     return unsigned_offer_copy(offer_id, user_id, load=load, render=render)
+
+
+def prepare_owned_offer_packet(payload, user_id, *, signed_disclosure_loader=None):
+    from lib.owned_packet_input import owned_packet_input
+    from lib.owned_packet_store import OwnedPacketStore
+    store = OwnedPacketStore(url=SUPABASE_URL, key=SUPABASE_SERVICE_ROLE_KEY)
+    offer, version = owned_packet_input(payload, user_id, load=store.offer, load_iabs=store.iabs, load_signed=signed_disclosure_loader)
+    validate_supported_offer(offer)
+    hydrate_paragraph4_sources(offer)
+    if offer.get('purchaseSellerDisclosureId'):
+        pdf, record, usage, disclosure = render_subscribed_purchase_disclosure(offer, user_id, expected_version=version)
+        pending = list(disclosure.pending)
+    else:
+        pdf, record, usage = render_subscribed_packet(offer, user_id, expected_version=version)
+        pending = []
+    if (record.get('id') != offer['_hofOfferId'] or record.get('user_id') != user_id
+            or not isinstance(record.get('last_updated'), str) or not record['last_updated']
+            or usage.get('status') != 'recorded' or not isinstance(pdf, bytes) or not pdf.startswith(b'%PDF-')):
+        raise PacketGenerationPending('The saved packet could not be confirmed. Refresh your offers before retrying.')
+    return pdf, record, usage, pending
 
 
 class handler(BaseHTTPRequestHandler):
@@ -2517,15 +2620,85 @@ class handler(BaseHTTPRequestHandler):
                 self._json(200, result)
                 return
 
+            if isinstance(payload, dict) and payload.get('action') == 'prepare_offer_packet':
+                from lib.owned_packet_input import OwnedPacketConflict
+                from lib.packet_review_identity import packet_review_identity
+                if len(body) > 4 * 1024 * 1024:
+                    self._json(413, {'error': 'The packet request is too large.', 'code': 'packet_too_large'})
+                    return
+                user_id = self._verified_user()
+                if not user_id:
+                    self._json(401, {'error': 'Sign in again before preparing the packet.'})
+                    return
+                try:
+                    signed_options = {}
+                    if payload.get('expectedSignedDisclosure') is not None:
+                        from lib.native_signed_disclosure import load_signed_disclosure
+                        authorization = self.headers.get('Authorization', '')
+                        signed_options['signed_disclosure_loader'] = lambda selection, offer: load_signed_disclosure(selection, offer, authorization)
+                    pdf, record, usage, pending = prepare_owned_offer_packet(payload, user_id, **signed_options)
+                except PermissionError:
+                    self._json(404, {'error': 'That offer is unavailable.', 'code': 'offer_unavailable'})
+                    return
+                except OwnedPacketConflict as error:
+                    self._json(409, {'error': str(error), 'code': 'offer_draft_conflict'})
+                    return
+                except (ValueError, UnsupportedOfferPathError, CurrencyInputError):
+                    self._json(422, {'error': 'Review the saved answers and attached PDFs before preparing.', 'code': 'packet_answers_invalid'})
+                    return
+                self.send_response(200)
+                for key, value in {
+                    'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="HomeOfferFlow-packet-review.pdf"',
+                    'Content-Length': str(len(pdf)), 'Cache-Control': 'private, no-store',
+                    'X-HomeOfferFlow-Offer-Id': record['id'],
+                    'X-HomeOfferFlow-Offer-Version': str(record.get('last_updated') or ''),
+                    'X-HomeOfferFlow-Packet-Usage': usage['status'],
+                    'X-HomeOfferFlow-Packet-Fingerprint': packet_review_identity(record.get('offer_data') or {}),
+                    'X-HomeOfferFlow-Pending-Documents': 'seller_disclosure' if pending else '',
+                }.items():
+                    self.send_header(key, value)
+                self.end_headers()
+                self.wfile.write(pdf)
+                return
+
+            if isinstance(payload, dict) and payload.get('action') == 'describe_prepared_offer':
+                from lib.owned_packet_input import OwnedPacketConflict
+                user_id = self._verified_user()
+                if not user_id:
+                    self._json(401, {'error': 'Sign in again before reviewing this packet.'})
+                    return
+                try:
+                    result = describe_owned_offer_packet(payload, user_id)
+                except PermissionError:
+                    self._json(404, {'error': 'That offer is unavailable.', 'code': 'offer_unavailable'})
+                    return
+                except OwnedPacketConflict as error:
+                    self._json(409, {'error': str(error), 'code': 'offer_draft_conflict'})
+                    return
+                except Exception:
+                    self._json(409, {'error': 'The packet details could not be verified. Refresh its documents.', 'code': 'packet_review_unavailable'})
+                    return
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Cache-Control', 'private, no-store')
+                self.end_headers()
+                self.wfile.write(json.dumps(result).encode())
+                return
+
             if isinstance(payload, dict) and payload.get('action') == 'print_offer_pdf':
+                from lib.owned_packet_input import OwnedPacketConflict
                 user_id = self._verified_user()
                 if not user_id:
                     self._json(401, {'error': 'Sign in again before opening your offer PDF.'})
                     return
                 try:
-                    pdf = print_owned_offer(payload.get('offerId'), user_id)
+                    guard = ({'expected_version': payload['expectedLastUpdated'], 'expected_fingerprint': payload.get('packetFingerprint')} if 'expectedLastUpdated' in payload else {})
+                    pdf = print_owned_offer(payload.get('offerId'), user_id, **guard)
                 except PermissionError:
                     self._json(404, {'error': 'That offer is unavailable.'})
+                    return
+                except OwnedPacketConflict as error:
+                    self._json(409, {'error': str(error), 'code': 'offer_draft_conflict'})
                     return
                 except ValueError as error:
                     self._json(409, {'error': str(error)})
@@ -2538,6 +2711,10 @@ class handler(BaseHTTPRequestHandler):
                 self.send_header('Content-Disposition', 'attachment; filename="HomeOfferFlow-unsigned-offer.pdf"')
                 self.send_header('Cache-Control', 'private, no-store')
                 self.send_header('Content-Length', str(len(pdf)))
+                if 'expectedLastUpdated' in payload:
+                    self.send_header('X-HomeOfferFlow-Offer-Id', str(payload.get('offerId')))
+                    self.send_header('X-HomeOfferFlow-Offer-Version', str(payload['expectedLastUpdated']) if payload['expectedLastUpdated'] is not None else 'null')
+                    self.send_header('X-HomeOfferFlow-Packet-Fingerprint', str(payload.get('packetFingerprint')))
                 self.end_headers()
                 self.wfile.write(pdf)
                 return
@@ -2582,11 +2759,18 @@ class handler(BaseHTTPRequestHandler):
                 return
 
             if isinstance(payload, dict) and payload.get("action") == "retry_offer_signature":
+                from lib.owned_packet_input import OwnedPacketConflict
                 user_id = self._verified_user()
                 if not user_id:
                     self._json(401, {"error": "Sign in again before retrying buyer signing."})
                     return
-                result = retry_unsent_offer_signature(payload.get("offerId"), user_id)
+                try:
+                    guard = ({'expected_version': payload['expectedLastUpdated'], 'expected_fingerprint': payload.get('packetFingerprint')}
+                             if 'expectedLastUpdated' in payload else {})
+                    result = retry_unsent_offer_signature(payload.get("offerId"), user_id, **guard)
+                except OwnedPacketConflict as error:
+                    self._json(409, {'error': str(error), 'code': 'offer_draft_conflict'})
+                    return
                 if not result.get("ok"):
                     self._json(409 if result.get("deliveryUnconfirmed") else 503, {
                         "error": result.get("error") or "Delivery could not be confirmed. Check your offer's signature status.",

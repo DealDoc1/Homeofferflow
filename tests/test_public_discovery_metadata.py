@@ -334,7 +334,7 @@ class PublicDiscoveryMetadataTests(unittest.TestCase):
 
     def test_not_found_page_routes_visitors_into_the_simple_workflows(self):
         self.assertIn('<meta name="robots" content="noindex, nofollow, noarchive">', NOT_FOUND)
-        self.assertIn('<meta name="theme-color" content="#173f35">', NOT_FOUND)
+        self.assertIn('<meta name="theme-color" content="#0d1f35">', NOT_FOUND)
         self.assertIn('viewport-fit=cover', NOT_FOUND)
         self.assertIn('safe-area-inset-top', NOT_FOUND)
         self.assertIn('safe-area-inset-bottom', NOT_FOUND)

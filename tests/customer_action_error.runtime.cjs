@@ -37,3 +37,25 @@ test('sanitizes visible error regions without removing interactive recovery cont
   assert.equal(actionable.textContent, 'Please choose at least one recipient.');
   assert.equal(interactive.textContent, 'Database error');
 });
+
+
+test('checkout recovery instructions survive both real customer filters without exposing unknown provider messages', () => {
+  const page = fs.readFileSync(path.join(__dirname, '..', 'ondemand.html'), 'utf8');
+  const fn = page.match(/function customerErrorMessage\(error, fallback\) \{([\s\S]*?)\n      \}/);
+  assert.ok(fn);
+  const context = {};
+  vm.runInNewContext(fn[0], context);
+  const messages = [
+    "Please try checkout again with the same plan to recover it. Checkout could not be confirmed; no automatic retry was sent.",
+    "Please open HomeOfferFlow billing to recover your existing subscription before starting another plan.",
+    "Please finish or recover your original purchase before starting another plan with different plan details.",
+    "Please try your selected plan again. The previous checkout changed, so it was not replaced."
+  ];
+  for (const message of messages) {
+    assert.equal(window.hofCustomerActionError({message}, 'fallback'), message);
+    assert.equal(context.customerErrorMessage({message}, 'fallback'), message);
+  }
+  for (const message of ['Please retry: service_role PRIVATE_KEY', messages[0] + ' PRIVATE_KEY', 'Provider URL https://private.invalid']) {
+    assert.equal(context.customerErrorMessage({message}, 'fallback'), 'fallback');
+  }
+});
