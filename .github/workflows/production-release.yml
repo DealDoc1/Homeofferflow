@@ -8,9 +8,8 @@ on:
         required: true
         type: string
       base_ref:
-        description: Git reference used for the release preflight comparison
+        description: Full 40-character commit SHA currently deployed to canonical production
         required: true
-        default: origin/main
         type: string
       evidence_file:
         description: Completed release-evidence Markdown file when applicable
@@ -34,6 +33,10 @@ jobs:
     if: ${{ inputs.confirmation == 'DEPLOY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      RELEASE_BASE: ${{ inputs.base_ref }}
+      RELEASE_EVIDENCE: ${{ inputs.evidence_file }}
+      RELEASE_AUTHOR: ${{ inputs.expected_deploy_author_email }}
     steps:
       - name: Check out exact release commit
         uses: actions/checkout@v5
@@ -46,6 +49,9 @@ jobs:
           python-version: '3.12'
           cache: pip
 
+      - name: Validate immutable production baseline
+        run: python scripts/verify_production_baseline.py --base "$RELEASE_BASE"
+
       - name: Install pinned test dependencies
         run: python -m pip install --requirement requirements-test.txt
 
@@ -56,19 +62,19 @@ jobs:
 
       - name: Check patch whitespace
         run: |
-          echo "Release preflight base: ${{ inputs.base_ref }}"
-          git diff --check "${{ inputs.base_ref }}" "${{ github.sha }}"
+          echo "Release preflight base: $RELEASE_BASE"
+          git diff --check "$RELEASE_BASE" HEAD
 
       - name: Run fail-closed release preflight
         env:
           PYTHONPATH: .
         run: |
           args=(
-            --base "${{ inputs.base_ref }}"
-            --expected-deploy-author-email "${{ inputs.expected_deploy_author_email }}"
+            --base "$RELEASE_BASE"
+            --expected-deploy-author-email "$RELEASE_AUTHOR"
           )
-          if [[ -n "${{ inputs.evidence_file }}" ]]; then
-            args+=(--evidence-file "${{ inputs.evidence_file }}")
+          if [[ -n "$RELEASE_EVIDENCE" ]]; then
+            args+=(--evidence-file "$RELEASE_EVIDENCE")
           fi
           python scripts/release_preflight.py "${args[@]}"
 
@@ -82,6 +88,7 @@ jobs:
       name: production
       url: https://www.homeofferflow.com/
     env:
+      RELEASE_BASE: ${{ inputs.base_ref }}
       VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
       VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
@@ -113,9 +120,13 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: vercel pull --yes --environment=production --scope=dealdoc1s-projects
 
-      - name: Verify coordinated production database is ready
+      - name: Verify canonical production baseline
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python scripts/verify_production_baseline.py --base "$RELEASE_BASE" --verify-live
+
+      - name: Verify coordinated production database is ready
+        env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
         run: python scripts/check_production_schema_readiness.py --env-file .vercel/.env.production.local
@@ -144,6 +155,11 @@ jobs:
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: vercel build --prod --scope=dealdoc1s-projects
+
+      - name: Recheck canonical production baseline before deployment
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: python scripts/verify_production_baseline.py --base "$RELEASE_BASE" --verify-live
 
       - name: Deploy the prebuilt artifact
         id: deploy
