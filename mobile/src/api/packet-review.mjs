@@ -1,3 +1,4 @@
+import {readBoundedPrivatePdf} from './bounded-private-pdf.mjs';
 import {accountChangedError,fetchWithSessionRecovery,sessionExpiredError} from '../auth/session-recovery-fetch.mjs';
 import {HOME_OFFER_FLOW_ORIGIN} from '../config/service-origin.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,HASH=/^[0-9a-f]{64}$/;
@@ -6,10 +7,10 @@ async function request(client,userId,body,read,{fetchImpl=fetch,apiBaseUrl=HOME_
  if(!UUID.test(userId||'')||!client?.auth)throw sessionExpiredError();
  if(!UUID.test(body.offerId||'')||body.expectedLastUpdated===undefined||body.expectedLastUpdated!==null&&(typeof body.expectedLastUpdated!=='string'||!body.expectedLastUpdated||body.expectedLastUpdated.length>128))throw failure();
  const base=new URL(apiBaseUrl);if(base.protocol!=='https:'||base.username||base.password)throw failure();if(!Number.isFinite(timeoutMs)||timeoutMs<=0)throw new TypeError('A positive packet timeout is required.');
- const controller=new AbortController(),deadlineAt=Date.now()+timeoutMs;let timer;
+ const controller=new AbortController(),deadlineAt=Date.now()+timeoutMs;let timer,privateBytes;
  const check=async()=>{if(!isCurrent())throw accountChangedError();if(controller.signal.aborted||Date.now()>=deadlineAt)throw failure();const result=await client.auth.getSession();if(result.error||!result.data?.session?.access_token)throw sessionExpiredError();if(result.data.session.user?.id!==userId||!isCurrent())throw accountChangedError();if(controller.signal.aborted||Date.now()>=deadlineAt)throw failure();return result.data.session.access_token;};
- const work=(async()=>{const accessToken=await check();const response=await fetchWithSessionRecovery({fetchImpl,url:new URL('/api/fill-pdf',base).toString(),request:{method: 'POST',headers:{Accept:'application/json, application/pdf','Content-Type':'application/json'},body:JSON.stringify(body)},accessToken,auth:client.auth,expectedUserId:userId,signal:controller.signal,deadlineAt});if(response.status===401)throw sessionExpiredError();if(!response.ok){let value;try{value=await response.json();}catch{}await check();throw failure(value?.code==='offer_draft_conflict'?'offer_draft_conflict':undefined);}const result=await read(response);await check();return result;})();
- try{return await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();reject(failure());},timeoutMs);})]);}catch(error){if(['account_changed','session_expired','session_refresh_timeout','offer_draft_conflict','packet_review_unconfirmed'].includes(error?.code))throw error;throw failure();}finally{clearTimeout(timer);}
+ const work=(async()=>{const accessToken=await check();const response=await fetchWithSessionRecovery({fetchImpl,url:new URL('/api/fill-pdf',base).toString(),request:{method: 'POST',headers:{Accept:'application/json, application/pdf','Content-Type':'application/json'},body:JSON.stringify(body)},accessToken,auth:client.auth,expectedUserId:userId,signal:controller.signal,deadlineAt});if(response.status===401)throw sessionExpiredError();if(!response.ok){let value;try{value=await response.json();}catch{}await check();throw failure(value?.code==='offer_draft_conflict'?'offer_draft_conflict':undefined);}const result=await read(response,controller.signal,()=>{if(!isCurrent())throw accountChangedError();});if(result instanceof Uint8Array)privateBytes=result;await check();return result;})();
+ try{return await Promise.race([work,new Promise((_,reject)=>{timer=setTimeout(()=>{controller.abort();privateBytes?.fill(0);reject(failure());},timeoutMs);})]);}catch(error){privateBytes?.fill(0);if(['account_changed','session_expired','session_refresh_timeout','offer_draft_conflict','packet_review_unconfirmed'].includes(error?.code))throw error;throw failure();}finally{clearTimeout(timer);controller.abort();}
 }
 export function loadPacketManifest(client,userId,{offerId,expectedLastUpdated},options){
  return request(client,userId,{action:'describe_prepared_offer',offerId,expectedLastUpdated},async response=>{
@@ -19,7 +20,7 @@ export function loadPacketManifest(client,userId,{offerId,expectedLastUpdated},o
 }
 export function downloadPreparedOfferPdf(client,userId,{offerId,expectedLastUpdated,packetFingerprint},options){
  if(!HASH.test(packetFingerprint||''))return Promise.reject(failure());
- return request(client,userId,{action:'print_offer_pdf',offerId,expectedLastUpdated,packetFingerprint},async response=>{const h=key=>response.headers.get('X-HomeOfferFlow-'+key);if(String(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/pdf'||h('Offer-Id')!==offerId||h('Offer-Version')!==(expectedLastUpdated??'null')||h('Packet-Fingerprint')!==packetFingerprint)throw failure();const bytes=new Uint8Array(await response.arrayBuffer());if(bytes.length<5||bytes.length>5*1024*1024||![37,80,68,70,45].every((b,i)=>bytes[i]===b))throw failure();return bytes;},options);
+ return request(client,userId,{action:'print_offer_pdf',offerId,expectedLastUpdated,packetFingerprint},async (response,signal,check)=>{const h=key=>response.headers.get('X-HomeOfferFlow-'+key);if(h('Offer-Id')!==offerId||h('Offer-Version')!==(expectedLastUpdated??'null')||h('Packet-Fingerprint')!==packetFingerprint)throw failure();return readBoundedPrivatePdf(response,signal,{error:failure,check});},options);
 }
 export function sendPreparedOfferPacket(client,userId,{offerId,expectedLastUpdated,packetFingerprint},options){
  if(!HASH.test(packetFingerprint||''))return Promise.reject(failure());
