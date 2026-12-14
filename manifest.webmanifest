@@ -50,8 +50,8 @@
   "display": "standalone",
   "orientation": "any",
   "prefer_related_applications": false,
-  "background_color": "#f5f7f6",
-  "theme_color": "#173f35",
+  "background_color": "#0d1f35",
+  "theme_color": "#0d1f35",
   "icons": [
     {
       "src": "/assets/homeofferflow-app-icon-192.png",

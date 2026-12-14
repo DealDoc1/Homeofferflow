@@ -32,7 +32,7 @@ not `api/`, so they are not exposed as public endpoints. The 20-19 staging
 route remains in source control for controlled QA but is excluded from the
 production bundle through `.vercelignore`.
 
-The release workflow also applies a conservative 100-deployment safety
+The release workflow also applies a conservative 12-deployment safety
 threshold per rolling 24-hour window before building. This internal protection
 is separate from the public-function bundle guard above.
 
@@ -43,11 +43,12 @@ For each completed batch:
    - If the diff changes a packet/form PDF, packet-mapping route, or a
      dedicated form workflow, complete a release-evidence file first. Start
      from [`RELEASE_EVIDENCE_TEMPLATE.md`](RELEASE_EVIDENCE_TEMPLATE.md).
-   - Run the fail-closed check before requesting deployment:
+   - Set `DEPLOYED_SHA` to the verified full 40-character live production commit
+     (never a branch name). Run the fail-closed check before requesting deployment:
 
      ```bash
      python3 scripts/release_preflight.py \
-       --base origin/main \
+       --base "$DEPLOYED_SHA" \
        --evidence-file docs/release-evidence/<release-name>.md
      ```
 
@@ -61,7 +62,7 @@ For each completed batch:
 
      ```bash
      python3 scripts/release_preflight.py \
-       --base origin/main \
+       --base "$DEPLOYED_SHA" \
        --expected-deploy-author-email andrewchri@gmail.com
      ```
 
@@ -82,3 +83,23 @@ that deploys to Vercel.
 This keeps the release cadence deliberate and avoids separate automatic preview
 and production builds. It does not relax the legal-form source, signer-plan, or
 completed-PDF visual-QA gates.
+
+## Immutable live baseline
+
+The release and verification-only workflows require the full 40-character
+commit SHA currently served by `www.homeofferflow.com` as `base_ref`. There is
+no moving `origin/main` default. The local baseline validator rejects branch
+names, unavailable commit objects and comparisons against the candidate itself.
+It never fetches missing history. Obtain the actual deployed commit from current
+Vercel deployment evidence; do not substitute the branch tip.
+
+The deploy job additionally resolves the canonical alias through Vercel's
+read-only API and checks project, READY production state and commit identity
+before building and immediately before uploading the prebuilt artifact. If
+production moved during verification, recompare the new baseline and rerun the
+gates. The verification-only workflow performs local checks without service
+credentials; it does not claim live identity or authorize a deploy.
+
+Missing credentials or inaccessible live metadata stop deployment without
+printing response bodies or secrets. This adds no paid service, preview or
+automatic deployment. All existing QA, schema and cost checks still apply.

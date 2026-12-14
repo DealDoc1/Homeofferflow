@@ -52,7 +52,7 @@ function fixture() {
     },
   };
   const context = vm.createContext({
-    window, hofAuth: {session}, LEGAL_POLICY_VERSION: 'fixture-policy',
+    window, URL, hofAuth: {session}, LEGAL_POLICY_VERSION: 'fixture-policy',
     AbortController, AbortSignal: {timeout: milliseconds => {
       calls.timeouts.push(milliseconds);
       return {milliseconds};
@@ -83,9 +83,10 @@ function fixture() {
       }
       assert.equal(url, '/api/create-subscription-checkout');
       calls.checkout.push(options);
-      return state.checkoutResponse || {ok: true, json: async () => ({url: 'https://checkout.stripe.test/session'})};
+      return state.checkoutResponse || {ok: true, json: async () => ({url: 'https://checkout.stripe.com/c/pay/cs_fixture'})};
     },
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'assets/subscription-checkout-request.js'), 'utf8'), context);
   vm.runInContext(code, context);
   return {calls, callbacks, window, context, state, store};
 }
@@ -135,7 +136,7 @@ test('a late checkout response from the prior account cannot redirect after an a
   assert.equal(calls.checkout.length, 1);
   window.__hofAccountProfileEpoch++;
   context.hofAuth.session = {user: {id: 'other-account'}, access_token: 'other-fixture'};
-  release({ok: true, json: async () => ({url: 'https://checkout.stripe.test/stale'})});
+  release({ok: true, json: async () => ({url: 'https://checkout.stripe.com/c/pay/cs_stale'})});
   await attempt;
   assert.equal(window.location.href, 'original');
   assert.equal(window.__hofSubscriptionCheckoutInFlight, false);

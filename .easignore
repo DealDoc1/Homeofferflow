@@ -1,0 +1,34 @@
+# Expo archives start at the repository root. Allow only native build inputs.
+/*
+/.git
+!/mobile/
+/mobile/*
+!/mobile/App.jsx
+!/mobile/app.json
+!/mobile/eas.json
+!/mobile/package.json
+!/mobile/package-lock.json
+
+!/mobile/assets/
+/mobile/assets/*
+!/mobile/assets/homeofferflow-app-icon.png
+
+!/mobile/scripts/
+/mobile/scripts/**
+!/mobile/scripts/*.mjs
+
+!/mobile/src/
+/mobile/src/**
+!/mobile/src/**/
+!/mobile/src/**/*.mjs
+!/mobile/src/shared/offer-money.cjs
+
+# Keep local settings and credentials out even within an allowed source folder.
+.env*
+credentials.json
+*.keystore
+*.jks
+*.p8
+*.p12
+*.pem
+*.key

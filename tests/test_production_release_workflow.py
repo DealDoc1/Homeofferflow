@@ -1,5 +1,6 @@
 from pathlib import Path
 import unittest
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,8 +26,8 @@ class ProductionReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("python scripts/release_preflight.py", self.text)
         self.assertNotIn("python scripts/release_base_ref.py", self.text)
         self.assertNotIn("Push-triggered production release", self.text)
-        self.assertIn('--base "${{ inputs.base_ref }}"', self.text)
-        self.assertIn('--evidence-file "${{ inputs.evidence_file }}"', self.text)
+        self.assertIn('--base "$RELEASE_BASE"', self.text)
+        self.assertIn('--evidence-file "$RELEASE_EVIDENCE"', self.text)
         self.assertNotIn("inputs.base_ref || 'HEAD^'", self.text)
         self.assertIn("python -m unittest discover -s tests -q", self.text)
         self.assertIn("vercel pull --yes --environment=production", self.text)
@@ -77,6 +78,19 @@ class ProductionReleaseWorkflowTests(unittest.TestCase):
             self.text.index("Verify the existing production project"),
             self.text.index("Build the exact production artifact"),
         )
+
+    def test_baseline_is_immutable_and_rechecked_before_live_deployment(self):
+        self.assertNotIn('default: origin/main', self.text)
+        self.assertIn('RELEASE_BASE: ${{ inputs.base_ref }}', self.text)
+        self.assertIn('RELEASE_EVIDENCE: ${{ inputs.evidence_file }}', self.text)
+        self.assertIn('RELEASE_AUTHOR: ${{ inputs.expected_deploy_author_email }}', self.text)
+        self.assertEqual(self.text.count('--base "$RELEASE_BASE" --verify-live'), 2)
+        self.assertLess(self.text.index('Validate immutable production baseline'), self.text.index('Run full regression suite'))
+        self.assertLess(self.text.index('Verify canonical production baseline'), self.text.index('Build the exact production artifact'))
+        self.assertLess(self.text.index('Build the exact production artifact'), self.text.index('Recheck canonical production baseline before deployment'))
+        self.assertLess(self.text.index('Recheck canonical production baseline before deployment'), self.text.index('Deploy the prebuilt artifact'))
+        for shell in re.findall(r'(?m)^        run:.*(?:\n(?:          .*|[ \t]*$))*', self.text):
+            self.assertNotIn('${{ inputs.', shell)
 
     def test_release_uses_the_current_setup_uv_action_runtime(self):
         self.assertIn("uses: astral-sh/setup-uv@v7", self.text)

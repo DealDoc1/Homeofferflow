@@ -128,6 +128,7 @@ class ContractOfferTermsTests(unittest.TestCase):
             if spec['type']=='choice':self.assertEqual(set(spec['choices']),set(controls[key]),key)
 
 
+
 class ContractTermProviderTests(unittest.TestCase):
     def response(self,value):
         response=Mock();response.json.return_value=value;return response

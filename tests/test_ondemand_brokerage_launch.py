@@ -1,3 +1,4 @@
+from tests.subscription_checkout_transport import MemoryCheckoutClient
 import importlib.util
 import io
 import json
@@ -52,21 +53,13 @@ class Response:
         return self._payload
 
 
-class StripeClient:
+class StripeClient(MemoryCheckoutClient):
     last_request = None
 
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
     def post(self, url, **kwargs):
-        StripeClient.last_request = (url, kwargs)
-        return Response(200, {"id": "cs_test_ondemand", "url": "https://checkout.stripe.test/session"})
+        if url == 'https://api.stripe.com/v1/checkout/sessions':
+            self.__class__.last_request = (url, kwargs)
+        return super().post(url, **kwargs)
 
 
 class MembershipClient:
@@ -271,7 +264,7 @@ class OnDemandCheckoutTests(unittest.TestCase):
         captured = {}
         request._json = lambda code, data: captured.update(code=code, data=data)
         request._require_supabase = lambda: None
-        request._verified_user = lambda _header: {"id": "user-1", "email": "agent@ondemand.test"}
+        request._verified_user = lambda _header: {"id": "11111111-1111-4111-8111-111111111111", "email": "agent@ondemand.test"}
         request._get_brokerage = lambda _slug: {
             "id": "brokerage-1",
             "name": "OnDemand Realty",
@@ -302,7 +295,7 @@ class OnDemandCheckoutTests(unittest.TestCase):
         )
         self.assertNotIn("allow_promotion_codes", form)
         self.assertEqual(form["metadata[brokerage_slug]"], "ondemand")
-        self.assertEqual(form["subscription_data[metadata][user_id]"], "user-1")
+        self.assertEqual(form["subscription_data[metadata][user_id]"], "11111111-1111-4111-8111-111111111111")
         self.assertIn("/ondemand?checkout=success", form["success_url"])
 
     def test_launch_acknowledgement_links_to_the_current_legal_package(self):
@@ -331,7 +324,7 @@ class OnDemandCheckoutTests(unittest.TestCase):
         request._json = lambda code, data: captured.update(code=code, data=data)
         request._require_supabase = lambda: None
         request._verified_user = lambda _header: {
-            "id": "user-1",
+            "id": "11111111-1111-4111-8111-111111111111",
             "email": "agent@ondemand.test",
         }
         request._get_brokerage = lambda _slug: {
@@ -362,7 +355,7 @@ class OnDemandCheckoutTests(unittest.TestCase):
         captured = {}
         request._json = lambda code, data: captured.update(code=code, data=data)
         request._require_supabase = lambda: None
-        request._verified_user = lambda _header: {"id": "user-1", "email": "agent@ondemand.test"}
+        request._verified_user = lambda _header: {"id": "11111111-1111-4111-8111-111111111111", "email": "agent@ondemand.test"}
         request._get_brokerage = lambda _slug: {"id": "brokerage-1", "slug": "ondemand"}
         request._has_active_brokerage_membership = lambda _user_id, _brokerage_id: False
 
@@ -380,9 +373,9 @@ class OnDemandCheckoutTests(unittest.TestCase):
         captured = {}
         request._json = lambda code, data: captured.update(code=code, data=data)
         request._get_brokerage = lambda _slug: {"id": "brokerage-1", "slug": "ondemand"}
-        request._verified_user = lambda _header: {"id": "user-1", "email": "agent@ondemand.test"}
+        request._verified_user = lambda _header: {"id": "11111111-1111-4111-8111-111111111111", "email": "agent@ondemand.test"}
         request._has_active_brokerage_membership = lambda _user_id, _brokerage_id: True
-        request._has_current_subscription = lambda _user_id: True
+        request._has_active_subscription_access = lambda _user_id: True
 
         request.do_GET()
 
@@ -396,9 +389,9 @@ class OnDemandCheckoutTests(unittest.TestCase):
         captured = {}
         request._json = lambda code, data: captured.update(code=code, data=data)
         request._get_brokerage = lambda _slug: {"id": "brokerage-1", "slug": "ondemand"}
-        request._verified_user = lambda _header: {"id": "user-1", "email": "agent@ondemand.test"}
+        request._verified_user = lambda _header: {"id": "11111111-1111-4111-8111-111111111111", "email": "agent@ondemand.test"}
         request._has_active_brokerage_membership = lambda _user_id, _brokerage_id: True
-        request._has_current_subscription = lambda _user_id: False
+        request._has_active_subscription_access = lambda _user_id: False
 
         request.do_GET()
 
@@ -409,12 +402,12 @@ class OnDemandCheckoutTests(unittest.TestCase):
         request = checkout.handler.__new__(checkout.handler)
         MembershipClient.requests = []
         with patch.object(checkout.httpx, "Client", MembershipClient):
-            self.assertTrue(request._has_active_brokerage_membership("user-1", "brokerage-1"))
+            self.assertTrue(request._has_active_brokerage_membership("11111111-1111-4111-8111-111111111111", "brokerage-1"))
 
         _, url, kwargs = MembershipClient.requests[0]
         self.assertTrue(url.endswith("/rest/v1/hof_brokerage_members"))
         self.assertEqual(kwargs["params"]["brokerage_id"], "eq.brokerage-1")
-        self.assertEqual(kwargs["params"]["user_id"], "eq.user-1")
+        self.assertEqual(kwargs["params"]["user_id"], "eq.11111111-1111-4111-8111-111111111111")
         self.assertEqual(kwargs["params"]["role"], "eq.agent")
         self.assertEqual(kwargs["params"]["status"], "eq.active")
 
@@ -428,7 +421,7 @@ class OnDemandCheckoutTests(unittest.TestCase):
             def get(self, url, **kwargs):
                 self.requests.append(("get", url, kwargs))
                 if url.endswith("/rest/v1/hof_profiles"):
-                    return Response(200, [{"id": "user-1", "role": "brokerage_admin", "is_brokerage_admin": True}])
+                    return Response(200, [{"id": "11111111-1111-4111-8111-111111111111", "role": "brokerage_admin", "is_brokerage_admin": True}])
                 return Response(200, [{"id": "member-1", "role": "broker_admin"}])
 
         member_handler = webhook.handler.__new__(webhook.handler)
@@ -437,7 +430,7 @@ class OnDemandCheckoutTests(unittest.TestCase):
             webhook.httpx, "Client", ProfileAndMembershipClient
         ):
             member_handler._activate_brokerage_membership(
-                "user-1", "broker@ondemand.test", "brokerage-1"
+                "11111111-1111-4111-8111-111111111111", "broker@ondemand.test", "brokerage-1"
             )
 
         profile_patch = next(
@@ -1030,7 +1023,7 @@ class BrokerageAuthorizationTests(unittest.TestCase):
             webhook.httpx, "Client", MembershipClient
         ):
             member_handler._activate_brokerage_membership(
-                "user-1", "broker@ondemand.test", "brokerage-1"
+                "11111111-1111-4111-8111-111111111111", "broker@ondemand.test", "brokerage-1"
             )
         writes = [
             request

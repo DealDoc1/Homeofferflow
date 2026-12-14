@@ -35,6 +35,10 @@ class CustomPackageReleaseReadinessTests(unittest.TestCase):
                         'sale_listing_ready': True, 'lease_listing_ready': True}
             elif endpoint == 'hof_listing_workspace_creation_schema_ready':
                 body = True
+            elif endpoint == 'hof_store_purchase_schema_snapshot':
+                body = json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())
+            elif endpoint == 'hof_subscription_checkout_schema_snapshot':
+                body = json.loads(MODULE.CHECKOUT_CONTRACT.read_text())
             elif endpoint == 'hof_disclosure_signing_reservation_schema_snapshot':
                 body = json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())
             elif endpoint == 'hof_signing_source_reservation_schema_snapshot':
@@ -56,8 +60,9 @@ class CustomPackageReleaseReadinessTests(unittest.TestCase):
         result, requests = self.run_probe(EXPECTED)
         self.assertTrue(result['ready'])
         self.assertEqual(result['missing'], [])
-        self.assertEqual(len(requests), 11)
-        self.assertTrue(requests[-1].full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'))
+        self.assertEqual(len(requests), 13)
+        self.assertTrue(any(request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot') for request in requests))
+        self.assertTrue(requests[-1].full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'))
 
     def test_missing_table_and_permission_index_or_constraint_drift_are_not_ready(self):
         absent = {'contract': 'hof-custom-package-schema-v1', 'exists': False}

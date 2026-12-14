@@ -17,6 +17,17 @@ OFFER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 
 
 class AgentOfferDetailAPITests(unittest.TestCase):
+    def test_legacy_price_text_survives_detail_projection_without_unrelated_answers(self):
+        for price in ('425000', '$425,000.25', ' 425000.25 '):
+            with self.subTest(price=price):
+                result = API._project_agent_offer_workspace_row({'id': OFFER, 'offer_price': None,
+                    'offer_data': {'offerPrice': price, 'privateNote': 'private'}})
+                self.assertEqual(result['offer_data'], {'offerPrice': price.strip()})
+        for price in ('private backend detail', '425,00', '1e5', '-100', '1.001', '9'*101, True, {}):
+            with self.subTest(price=price):
+                result = API._project_agent_offer_workspace_row({'id': OFFER, 'offer_data': {'offerPrice': price}})
+                self.assertNotIn('offerPrice', result['offer_data'])
+
     def test_detail_checks_owner_and_returns_a_small_offer_projection(self):
         row = {
             "id": OFFER, "status": "Draft", "signwell_status": None,

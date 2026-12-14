@@ -28,3 +28,6 @@ requirements-test.txt
 README.md
 FOUNDING_PARTNER_PILOT_DEPLOY.md
 PARTNER_RATE_CARD.md
+
+# Native app uses its own Expo build, never the web deployment.
+mobile/

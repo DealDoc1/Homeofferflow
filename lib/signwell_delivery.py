@@ -82,6 +82,33 @@ def document_state(document):
     return ''
 
 
+def verify_tracked_request(document_id, journal, fingerprint):
+    if not isinstance(journal, dict) or journal.get('document_id') != document_id or journal.get('fingerprint') != fingerprint:
+        raise DeliveryMismatch('This saved signing request needs a status check before it can be retried. No new invitation was requested.')
+
+
+def verify_document_identity(document, document_id, fingerprint):
+    if not isinstance(document, dict):
+        raise DeliveryPending('The signing service did not return a document status. Check again shortly.')
+    returned_id = str(document.get('id') or document.get('document_id') or document_id)
+    metadata = document.get('metadata')
+    if returned_id != document_id or not isinstance(metadata, dict) or metadata.get(FINGERPRINT_KEY) != fingerprint:
+        raise DeliveryMismatch('This saved request does not match the reviewed document. No new invitation was requested. Prepare a new copy before sending.')
+    if not document_state(document):
+        raise DeliveryPending('The signing service did not confirm delivery. Check the saved request status shortly.')
+    return document
+
+
+def verify_retry_cooldown(journal, clock=time.time):
+    if journal.get('phase') == 'sending':
+        try:
+            age = clock() - float(journal.get('started_at'))
+        except (TypeError, ValueError):
+            age = float('nan')
+        if not math.isfinite(age) or age < RETRY_COOLDOWN_SECONDS:
+            raise DeliveryPending('The previous send is still being checked. Refresh signature status in a moment; do not create another copy.')
+
+
 async def deliver_verified_document(*, payload, context, document_id='', journal=None,
                                     create, inspect, send, checkpoint, finish, matches,
                                     clock=time.time):
@@ -98,6 +125,8 @@ async def deliver_verified_document(*, payload, context, document_id='', journal
     payload.setdefault('metadata', {})[FINGERPRINT_KEY] = fingerprint
     journal = copy.deepcopy(journal or {})
     tracked = bool(document_id)
+    if not tracked and journal.get('phase') == 'creating':
+        raise DeliveryPending('A document creation attempt is unconfirmed. Check the existing request; do not create another copy.')
 
     async def save(phase):
         nonlocal journal
@@ -118,15 +147,7 @@ async def deliver_verified_document(*, payload, context, document_id='', journal
             document = await inspect(document_id)
         except Exception as error:
             raise DeliveryPending('We could not confirm delivery. The request is saved; check its signature status shortly.') from error
-        if not isinstance(document, dict):
-            raise DeliveryPending('The signing service did not return a document status. Check again shortly.')
-        returned_id = str(document.get('id') or document.get('document_id') or document_id)
-        metadata = document.get('metadata')
-        if returned_id != document_id or not isinstance(metadata, dict) or metadata.get(FINGERPRINT_KEY) != fingerprint:
-            raise DeliveryMismatch('This saved request does not match the reviewed document. No new invitation was requested. Prepare a new copy before sending.')
-        if not document_state(document):
-            raise DeliveryPending('The signing service did not confirm delivery. Check the saved request status shortly.')
-        return document
+        return verify_document_identity(document, document_id, fingerprint)
 
     async def reconcile(document):
         try:
@@ -143,8 +164,7 @@ async def deliver_verified_document(*, payload, context, document_id='', journal
                 'state': state, 'message': message, 'recovered': tracked}
 
     if tracked:
-        if journal.get('document_id') != document_id or journal.get('fingerprint') != fingerprint:
-            raise DeliveryMismatch('This saved signing request needs a status check before it can be retried. No new invitation was requested.')
+        verify_tracked_request(document_id, journal, fingerprint)
     else:
         result = await create(payload)
         document_id = str(result.get('id') or result.get('document_id') or '').strip() if isinstance(result, dict) else ''
@@ -159,13 +179,7 @@ async def deliver_verified_document(*, payload, context, document_id='', journal
         return await reconcile(document)
     if not matches(document, payload.get('fields') or [], payload.get('recipients') or []):
         raise DeliveryMismatch('The saved signature fields or recipients do not match the reviewed document. Nothing new was sent. Prepare a new copy.')
-    if journal.get('phase') == 'sending':
-        try:
-            age = clock() - float(journal.get('started_at'))
-        except (TypeError, ValueError):
-            age = float('nan')
-        if not math.isfinite(age) or age < RETRY_COOLDOWN_SECONDS:
-            raise DeliveryPending('The previous send is still being checked. Refresh signature status in a moment; do not create another copy.')
+    verify_retry_cooldown(journal, clock)
 
     await save('sending')
     try:

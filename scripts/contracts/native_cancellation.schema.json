@@ -1,0 +1,209 @@
+{
+  "rls": {
+    "forced": false,
+    "enabled": true
+  },
+  "exists": true,
+  "columns": [
+    {
+      "name": "review_hash",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "owner_id",
+      "type": "uuid",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "identity_hash",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "request_id",
+      "type": "text",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "expires_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": null,
+      "notNull": true
+    },
+    {
+      "name": "created_at",
+      "type": "timestamp with time zone",
+      "grants": [],
+      "default": "now()",
+      "notNull": true
+    }
+  ],
+  "indexes": [
+    {
+      "name": "hof_billing_cancellation_reviews_owner_id_request_id_key",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_billing_cancellation_reviews_owner_id_request_id_key ON public.hof_billing_cancellation_reviews USING btree (owner_id, request_id)"
+    },
+    {
+      "name": "hof_billing_cancellation_reviews_pkey",
+      "ready": true,
+      "valid": true,
+      "definition": "CREATE UNIQUE INDEX hof_billing_cancellation_reviews_pkey ON public.hof_billing_cancellation_reviews USING btree (review_hash)"
+    }
+  ],
+  "routine": {
+    "strict": false,
+    "bodyMd5": "17af65d492880f9284d189f8c0a5840f",
+    "returns": "boolean",
+    "settings": [
+      "search_path=\"\""
+    ],
+    "arguments": "p_owner uuid, p_review_hash text, p_identity_hash text, p_request_id text, p_expires_at timestamp with time zone",
+    "volatility": "v",
+    "permissions": {
+      "anon": false,
+      "service_role": true,
+      "authenticated": false
+    },
+    "securityDefiner": false
+  },
+  "contract": "hof-native-cancellation-schema-v1",
+  "policies": [],
+  "triggers": [],
+  "constraints": [
+    {
+      "name": "hof_billing_cancellation_reviews_identity_hash_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((identity_hash ~ '^[a-f0-9]{64}$'::text))"
+    },
+    {
+      "name": "hof_billing_cancellation_reviews_owner_id_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((owner_id <> '00000000-0000-0000-0000-000000000000'::uuid))"
+    },
+    {
+      "name": "hof_billing_cancellation_reviews_owner_id_request_id_key",
+      "type": "u",
+      "validated": true,
+      "definition": "UNIQUE (owner_id, request_id)"
+    },
+    {
+      "name": "hof_billing_cancellation_reviews_pkey",
+      "type": "p",
+      "validated": true,
+      "definition": "PRIMARY KEY (review_hash)"
+    },
+    {
+      "name": "hof_billing_cancellation_reviews_request_id_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((request_id ~ '^[a-f0-9]{32}$'::text))"
+    },
+    {
+      "name": "hof_billing_cancellation_reviews_review_hash_check",
+      "type": "c",
+      "validated": true,
+      "definition": "CHECK ((review_hash ~ '^[a-f0-9]{64}$'::text))"
+    }
+  ],
+  "permissions": {
+    "anon": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "service_role": {
+      "DELETE": false,
+      "INSERT": true,
+      "SELECT": true,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    },
+    "authenticated": {
+      "DELETE": false,
+      "INSERT": false,
+      "SELECT": false,
+      "UPDATE": false,
+      "TRIGGER": false,
+      "TRUNCATE": false,
+      "REFERENCES": false
+    }
+  },
+  "tableGrants": [
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "DELETE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "MAINTAIN"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "REFERENCES"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "SELECT"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRIGGER"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "TRUNCATE"
+    },
+    {
+      "role": "TABLE_OWNER",
+      "grantable": false,
+      "privilege": "UPDATE"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "INSERT"
+    },
+    {
+      "role": "service_role",
+      "grantable": false,
+      "privilege": "SELECT"
+    }
+  ],
+  "publicGrants": [],
+  "snapshotPermissions": {
+    "anon": false,
+    "service_role": true,
+    "authenticated": false
+  }
+}

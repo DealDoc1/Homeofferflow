@@ -1,0 +1,44 @@
+{
+  "title": "HomeOfferFlow support",
+  "intro": "Find sign-in help and ways to contact HomeOfferFlow support.",
+  "supportEmail": "support@homeofferflow.com",
+  "supportSubject": "HomeOfferFlow sign-in help",
+  "emailDraftBody": "I need help signing in to HomeOfferFlow.\n\nWhat I see:\n\nDevice and app version (if known):\n\nDo not include passwords, one-time codes, sign-in links, or client documents.",
+  "sections": [
+    {
+      "title": "Sign in with your account email",
+      "paragraphs": [
+        "Enter the email address associated with your HomeOfferFlow account, then choose Email me a sign-in link in the app.",
+        "The app signs in existing accounts. Requesting a sign-in link does not create a new account."
+      ]
+    },
+    {
+      "title": "If no email arrives",
+      "paragraphs": [
+        "Check your inbox, spam or junk folder, and the email address you entered. Wait for the resend countdown before requesting another link.",
+        "After a connection warning, check your inbox first. The request may have reached the service even if the app could not confirm it."
+      ]
+    },
+    {
+      "title": "Open the link on the same device",
+      "paragraphs": [
+        "Use the device where you requested the link. Open the sign-in email there and follow its link back to HomeOfferFlow.",
+        "If a link is expired, incomplete, or cannot be confirmed, return to the sign-in form and request a new link. Use the newest link you requested."
+      ]
+    },
+    {
+      "title": "Keep your account information private",
+      "paragraphs": [
+        "Never forward passwords, one-time codes, sign-in links, or client documents to support.",
+        "Describe what you were doing, the error you saw, and your device and app version if known. Do not include identifying client or transaction details."
+      ]
+    },
+    {
+      "title": "Help after signing in",
+      "paragraphs": [
+        "In the app, open Profile and choose Get help or request a form for document, signing, account, or form-library questions. On the website, use the feedback option in your account.",
+        "Keep the saved request reference when following up."
+      ]
+    }
+  ]
+}

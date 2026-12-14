@@ -1,0 +1,77 @@
+import {packetSelection,storedPacket,noticeSourceId,iabsId} from './helpers/representation-fixtures.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {loadRepresentationSources,saveRepresentationDraft,loadRepresentationDraft,buildRepresentationCreate,projectRepresentationSource,representationDraftId,loadRepresentationPdf,MAX_REPRESENTATION_PDF_BYTES,loadRepresentationCatalog,loadRepresentationIabs} from '../src/api/representation-drafts.mjs';
+import {owner,requestId,sourceId,answers,source,row,uuidV5} from './helpers/representation-fixtures.mjs';
+const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json'}});
+function fixture(){const calls=[];let session={access_token:'fixture',user:{id:owner}};const client={auth:{getSession:async()=>({data:{session}}),refreshSession:async()=>{session={...session,access_token:'refreshed'};return {data:{session}};}}};const id=representationDraftId(owner,requestId,uuidV5),data=row(id);const f={client,calls,data,id,setSession:value=>session=value,options:{uuidV5,fetchImpl:async(url,init)=>{calls.push({url,init});if(new URL(url).searchParams.get('scope')==='approved_brokerage_sources')return json({representationDraftRequestVersion:1,sources:[source()]});return json(init.method==='POST'?{draft:data}:{agreement:data});}}};return f;}
+const input=()=>({formCode:'TXR-1507',sourceId,requestId,answers:structuredClone(answers)});
+test('approved catalog projects public selection metadata without brokerage/source-owner gates',async()=>{const f=fixture(),rows=await loadRepresentationSources(f.client,owner,f.options);assert.deepEqual(rows,[{id:sourceId,formCode:'TXR-1507',revision:'2026-06-15'}]);assert.doesNotMatch(JSON.stringify(rows),/PRIVATE|brokerage|storage/);assert.match(f.calls[0].url,/scope=approved_brokerage_sources/);assert.equal(f.calls[0].init.headers.Authorization,'Bearer fixture');});
+test('old server capability or withdrawn source prevents any native creation POST',async()=>{
+ for(const payload of [{sources:[source()]},{representationDraftRequestVersion:1,sources:[]}]){const f=fixture();f.options.fetchImpl=async(url,init)=>{f.calls.push(init.method);return json(payload);};await assert.rejects(saveRepresentationDraft(f.client,owner,input(),f.options));assert.deepEqual(f.calls,['GET']);}
+});
+test('catalog cannot select unapproved, unattested, duplicate or malformed representation sources',async()=>{
+ for(const sources of [[{...source(),status:'pending'}],[{...source(),authorization_attested:false}],[source(),source()],[{...source(),id:'bad'}]]){const f=fixture();f.options.fetchImpl=async()=>json({representationDraftRequestVersion:1,sources});await assert.rejects(loadRepresentationSources(f.client,owner,f.options));}
+});
+test('exact two-form DTO preserves zero/Unicode and excludes client authority, delivery and unknown data',()=>{
+ const data={...answers,user_id:'PRIVATE',action:'send',status:'sent',recipients:['PRIVATE'],compensation:{...answers.compensation,secret:'PRIVATE'}};
+ const short=buildRepresentationCreate('TXR-1507',sourceId,requestId,data);assert.equal(short.compensation.purchaseFlatFee,'0');assert.equal(short.clientNames[0],'QA Client 李');assert.equal(short.action,'create_txr_1507_draft');assert.doesNotMatch(JSON.stringify(short),/PRIVATE/);
+ const long=buildRepresentationCreate('TXR-1501',sourceId,requestId,{...data,clientEmail:'qa@example.test',retainerAmount:'0',serviceLevel:'showing_services'});assert.equal(long.clientEmail,'qa@example.test');assert.equal(long.retainerAmount,'0');assert.equal(long.serviceLevel,undefined);
+});
+test('unsupported/invalid native form input cannot become a save request',()=>{
+ for(const args of [['TXR-1101',sourceId,requestId,answers],['TXR-1507','bad',requestId,answers],['TXR-1507',sourceId,requestId,{clientNames:[]}],['TXR-1507',sourceId,requestId,{...answers,marketArea:{private:'bad'}}]])assert.throws(()=>buildRepresentationCreate(...args));
+});
+test('save uses current catalog, fixed API and existing action with server-derived owned ID and creation proof',async()=>{
+ const f=fixture(),saved=await saveRepresentationDraft(f.client,owner,input(),f.options);assert.equal(saved.id,f.id);assert.equal(saved.userId,owner);assert.equal(f.calls.length,2);const request=f.calls[1];assert.equal(request.url,'https://www.homeofferflow.com/api/admin-dashboard');const body=JSON.parse(request.init.body);assert.equal(body.requestId,requestId);assert.equal(body.action,'create_txr_1507_draft');assert.equal(body.agent_user_id,undefined);assert.equal(request.init.credentials,'omit');
+});
+test('unexpected owner, source, ID, form or absent recovery proof never confirms a save',async()=>{
+ for(const [key,value] of [['id',requestId],['agent_user_id','other'],['form_source_id','66666666-6666-4666-8666-666666666666'],['form_code','TXR-1501'],['agreement_data',{}]]){const f=fixture();f.data[key]=value;await assert.rejects(saveRepresentationDraft(f.client,owner,input(),f.options),{code:'representation_unconfirmed'});}
+});
+test('read loads only its exact owned ID without prepare/send or private response metadata',async()=>{
+ const f=fixture();f.data.agreement_data.signed_pdf_base64='PRIVATE';f.data.agreement_data._hof_signature_delivery={PRIVATE:'PRIVATE'};f.data.storage_path='PRIVATE';const saved=await loadRepresentationDraft(f.client,owner,f.id,f.options);assert.equal(saved.id,f.id);assert.doesNotMatch(JSON.stringify(saved),/PRIVATE/);assert.equal(f.calls.length,1);const url=new URL(f.calls[0].url);assert.equal(url.searchParams.get('scope'),'representation_agreement_source');assert.equal(url.searchParams.get('agreement_id'),f.id);assert.equal(f.calls[0].init.method,'GET');
+});
+test('404 recovery returns not found without scanning history or attempting creation',async()=>{const f=fixture();f.options.fetchImpl=async(url,init)=>{f.calls.push(init);return json({error:'private'},404);};assert.equal(await loadRepresentationDraft(f.client,owner,f.id,f.options),null);assert.equal(f.calls.length,1);});
+test('session recovery retries only a 401 with the same owner then uses the refreshed token',async()=>{
+ const f=fixture(),original=f.options.fetchImpl;let first=true;f.options.fetchImpl=async(url,init)=>{if(first){first=false;return json({},401);}return original(url,init);};await saveRepresentationDraft(f.client,owner,input(),f.options);assert.equal(f.calls.length,2);assert.equal(f.calls[1].init.headers.Authorization,'Bearer refreshed');
+});
+test('account epoch change during catalog response prevents the creation write',async()=>{
+ const f=fixture();let current=true;f.options.isCurrent=()=>current;f.options.fetchImpl=async()=>{current=false;return json({representationDraftRequestVersion:1,sources:[source()]});};await assert.rejects(saveRepresentationDraft(f.client,owner,input(),f.options),{code:'account_changed'});
+});
+test('inputs are snapshotted before awaiting the source lookup',async()=>{
+ const f=fixture(),data=input(),original=f.options.fetchImpl;f.options.fetchImpl=async(url,init)=>{data.answers.clientNames[0]='Changed';data.answers.compensation.purchasePercentage='9';return original(url,init);};await saveRepresentationDraft(f.client,owner,data,f.options);const body=JSON.parse(f.calls[1].init.body);assert.equal(body.clientNames[0],'QA Client 李');assert.equal(body.compensation.purchasePercentage,'2.5');
+});
+test('timeouts, provider errors and malformed JSON never expose raw service diagnostics',async()=>{
+ for(const fetchImpl of [()=>new Promise(()=>{}),async()=>{throw Error('PRIVATE');},async()=>json({error:'PRIVATE'},500),async()=>({ok:true,status:200,json:async()=>{throw Error('PRIVATE');}})]){const f=fixture();await assert.rejects(loadRepresentationDraft(f.client,owner,f.id,{fetchImpl,timeoutMs:5}),error=>error.code==='representation_unconfirmed'&&!/PRIVATE/.test(error.message));}
+});
+test('projected answers reject structured or oversized values and retain no provider journals',()=>{const f=fixture();for(const value of [[],{private:'bad'},'x'.repeat(4097)]){const data=structuredClone(f.data);data.agreement_data.market_area=value;assert.throws(()=>projectRepresentationSource(data,{userId:owner,agreementId:f.id}));}});
+
+test('known create validation returns only fixed actionable feedback; other status/scopes remain unconfirmed',async()=>{
+ const message='Term end date cannot be before the term start date.';
+ for(const status of [400,403,409,422,500]){const f=fixture(),original=f.options.fetchImpl;f.options.fetchImpl=async(url,init)=>init.method==='POST'?json({error:message},status):original(url,init);
+ await assert.rejects(saveRepresentationDraft(f.client,owner,input(),f.options),e=>status===400?e.code==='representation_validation'&&e.validationKey==='date_order'&&e.message===message:e.code==='representation_unconfirmed');}
+ for(const error of ['PRIVATE',message+' PRIVATE',{message},null]){const f=fixture(),original=f.options.fetchImpl;f.options.fetchImpl=async(url,init)=>init.method==='POST'?json({error},400):original(url,init);await assert.rejects(saveRepresentationDraft(f.client,owner,input(),f.options),{code:'representation_unconfirmed'});}
+ const f=fixture();f.options.fetchImpl=async()=>json({error:message},400);await assert.rejects(loadRepresentationSources(f.client,owner,f.options),{code:'representation_unconfirmed'});
+});
+test('stale account and transport failures cannot masquerade as business validation',async()=>{
+ const message='Term end date cannot be before the term start date.';
+ const f=fixture(),original=f.options.fetchImpl;let current=true;f.options.isCurrent=()=>current;f.options.fetchImpl=async(url,init)=>{if(init.method==='POST'){current=false;return json({error:message},400);}return original(url,init);};await assert.rejects(saveRepresentationDraft(f.client,owner,input(),f.options),{code:'account_changed'});
+ const g=fixture(),base=g.options.fetchImpl;g.options.fetchImpl=async(url,init)=>{if(init.method==='POST')throw Object.assign(Error(message),{code:'representation_validation',customerSafe:true});return base(url,init);};await assert.rejects(saveRepresentationDraft(g.client,owner,input(),g.options),{code:'representation_unconfirmed'});
+});
+
+test('representation draft/completed PDF reads preserve original bytes and use only existing owned endpoints',async()=>{
+ for(const pdfKind of ['draft','completed']){const f=fixture(),bytes=new TextEncoder().encode('%PDF-1.7 original unchanged');f.options.fetchImpl=async(url,init)=>{f.calls.push({url,init});return new Response(bytes,{headers:{'Content-Type':'application/pdf'}});};const result=await loadRepresentationPdf(f.client,owner,{agreementId:f.id,pdfKind},f.options);assert.deepEqual(result,bytes);const call=f.calls[0];assert.equal(call.init.credentials,'omit');assert.equal(call.init.headers.Accept,'application/pdf');assert.equal(call.init.headers.Authorization,'Bearer fixture');assert.equal(call.init.method,pdfKind==='draft'?'GET':'POST');if(pdfKind==='completed'){assert.equal(call.url,'https://www.homeofferflow.com/api/signwell-status');assert.deepEqual(JSON.parse(call.init.body),{agreementId:f.id,action:'download_completed_pdf'});}else assert.equal(new URL(call.url).searchParams.get('preview_agreement'),f.id);}
+});
+test('PDF validation rejects HTML, malformed, oversized and stale-context bytes without raw diagnostics',async()=>{
+ for(const response of [()=>new Response('PRIVATE',{headers:{'Content-Type':'text/html'}}),()=>new Response('bad',{headers:{'Content-Type':'application/pdf'}}),()=>new Response('%PDF-x',{headers:{'Content-Type':'application/pdf','Content-Length':String(MAX_REPRESENTATION_PDF_BYTES+1)}}),()=>new Response(new Uint8Array(MAX_REPRESENTATION_PDF_BYTES+1),{headers:{'Content-Type':'application/pdf'}}),()=>json({error:'PRIVATE'},500)]){const f=fixture();await assert.rejects(loadRepresentationPdf(f.client,owner,{agreementId:f.id,pdfKind:'draft'},{...f.options,fetchImpl:async()=>response()}),e=>e.code==='representation_unconfirmed'&&!/PRIVATE/.test(e.message));}
+ const f=fixture(),buffer=new TextEncoder().encode('%PDF-private');let current=true;f.options.isCurrent=()=>current;f.options.fetchImpl=async()=>({ok:true,status:200,headers:new Headers({'Content-Type':'application/pdf'}),arrayBuffer:async()=>{current=false;return buffer.buffer;}});await assert.rejects(loadRepresentationPdf(f.client,owner,{agreementId:f.id,pdfKind:'draft'},f.options),{code:'account_changed'});assert.ok(buffer.every(value=>value===0));
+});
+
+test('packet catalog capability is explicit and optional: old servers ignore notice metadata but cannot accept selected documents',async()=>{
+ for(const capability of [undefined,0,2,1]){const f=fixture(),post=[];f.options.fetchImpl=async(url,init)=>{post.push(init.method);return json({representationDraftRequestVersion:1,representationPackageVersion:capability,sources:[source(),{...source('TXR-1506'),id:noticeSourceId,source_revision:'notice-v1'}]});};const catalog=await loadRepresentationCatalog(f.client,owner,f.options);assert.equal(catalog.packetEnabled,capability===1);assert.equal(catalog.noticeSource?.id,capability===1?noticeSourceId:undefined);if(capability!==1){await assert.rejects(saveRepresentationDraft(f.client,owner,{...input(),answers:{...answers,documentPackage:packetSelection()}},f.options),{code:'representation_packet_unavailable'});assert.ok(post.every(method=>method==='GET'));}}
+});
+test('selected package requires current notice revision and a matching saved response, never silently drops choices',async()=>{
+ for(const defect of ['none','source','revision','dropped','changed']){const f=fixture(),selected=packetSelection();f.data.agreement_data.document_package=storedPacket();f.data.agreement_data.signer_plan='clients_and_associate';f.options.fetchImpl=async(url,init)=>{f.calls.push({url,init});if(init.method==='GET')return json({representationDraftRequestVersion:1,representationPackageVersion:1,sources:[source(),{...source('TXR-1506'),id:defect==='source'?sourceId:noticeSourceId,source_revision:defect==='revision'?'new-revision':'notice-v1'}]});if(defect==='dropped')delete f.data.agreement_data.document_package;if(defect==='changed')f.data.agreement_data.document_package.iabs_profile_updated_at='changed';return json({draft:f.data});};const task=()=>saveRepresentationDraft(f.client,owner,{...input(),answers:{...answers,documentPackage:selected}},f.options);if(defect==='none'){const result=await task();assert.deepEqual(result.documentPackage,selected);const body=JSON.parse(f.calls[1].init.body);assert.deepEqual(body.documentPackage,selected);}else{await assert.rejects(task());if(['source','revision'].includes(defect))assert.equal(f.calls.some(c=>c.init.method==='POST'),false);}}
+});
+test('saved IABS metadata reads reuse owner/path validation and expose no storage or service authority',async()=>{
+ const f=fixture();f.options.fetchImpl=async url=>{assert.equal(new URL(url).searchParams.get('scope'),'agent_iabs_profile');return json({document:{id:iabsId,user_id:owner,document_type:'iabs',storage_bucket:'agent-documents',storage_path:owner+'/iabs.pdf',mime_type:'application/pdf',original_filename:'QA IABS.pdf',byte_size:100,updated_at:'2026-12-08T12:00:00Z'}});};const result=await loadRepresentationIabs(f.client,owner,f.options);assert.deepEqual(result,{documentId:iabsId,filename:'QA IABS.pdf',byteSize:100,updatedAt:'2026-12-08T12:00:00Z'});assert.doesNotMatch(JSON.stringify(result),/storage|user_id|bucket/);
+});

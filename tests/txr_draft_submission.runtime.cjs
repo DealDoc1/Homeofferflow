@@ -34,7 +34,7 @@ async function setup(code) {
   const panel = new Element(), body = new Element();ids.set('accountPanelRelationships',panel);
   const document = {body,readyState:'loading',getElementById:id=>ids.get(id)||null,createElement:()=>new Element(),addEventListener:(_,callback)=>ready.push(callback)};
   const values = {propertyAddress:'100 QA Street',address:'100 QA Street',buyerOne:'QA Buyer',b1:'QA Buyer',sellerOne:'QA Seller',s1:'QA Seller',clientOne:'QA Client',customerOne:'QA Client',consumerOne:'QA Client',creditDays:'5',days:'7',ack:'on',loanAssumptionReviewAcknowledgment:'on',review:['environmental'],creditDocument:['credit_report']};
-  const window = {hofAuth:{role:'agent',session:{user:{id:'qa-user'},access_token:'qa-token'}},hofLoadApprovedBrokerageSource:async()=>({id:'qa-source',source_revision:'QA'}),hofOpenPreparedAgreement:async()=>{reviews++;}};
+  const window = {crypto:{randomUUID:require('node:crypto').randomUUID},hofAuth:{role:'agent',session:{user:{id:'qa-user'},access_token:'qa-token'}},hofLoadApprovedBrokerageSource:async()=>({id:'qa-source',source_revision:'QA'}),hofOpenPreparedAgreement:async()=>{reviews++;}};
   const context = vm.createContext({window,document,console:{error(){}},FormData:class{constructor(form){assert.ok(form, 'FormData needs the form during event dispatch');}get(k){return values[k]??null;}getAll(k){return values[k]||[];}},fetch:(url,options)=>{const d=deferred();requests.push({url,options,...d});return d.promise;}});
   vm.runInContext(customerErrorMatch[1],context);
   vm.runInContext(script,context);ready.forEach(callback=>callback());await tick();

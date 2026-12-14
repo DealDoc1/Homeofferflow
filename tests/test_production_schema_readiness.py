@@ -41,6 +41,12 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         @contextmanager
         def open_fixture(request, timeout):
             requests.append(request)
+            if request.full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())))
+                return
+            if request.full_url.endswith('/rpc/hof_subscription_checkout_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.CHECKOUT_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'):
                 yield io.StringIO(json.dumps(json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())))
                 return
@@ -63,7 +69,7 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         with patch.object(MODULE, 'urlopen', side_effect=open_fixture):
             result = MODULE.fetch_readiness('https://fixture.supabase.co', 'sb_secret_fixture')
         self.assertTrue(result['ready'])
-        self.assertEqual(len(requests), 11)
+        self.assertEqual(len(requests), 13)
         self.assertTrue(requests[0].full_url.endswith('/rpc/hof_seller_disclosure_schema_readiness'))
         self.assertEqual(requests[1].method, 'GET')
         self.assertIn('onboarding_public_contact_phone', requests[1].full_url)
@@ -87,6 +93,12 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         core = {'contract':'homeofferflow-release-schema-v1','ready':True,'missing':[],'lease_listing_ready':True}
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())))
+                return
+            if request.full_url.endswith('/rpc/hof_subscription_checkout_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.CHECKOUT_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'):
                 yield io.StringIO(json.dumps(json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())))
                 return
@@ -133,6 +145,12 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         from contextlib import contextmanager
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())))
+                return
+            if request.full_url.endswith('/rpc/hof_subscription_checkout_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.CHECKOUT_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'):
                 yield io.StringIO(json.dumps(json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())))
                 return
@@ -165,6 +183,12 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
                        {'contract':'homeofferflow-rental-source-schema-v1','ready':True,'missing':['source-code:TXR-2015']}):
             @contextmanager
             def open_fixture(request, timeout):
+                if request.full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'):
+                    yield io.StringIO(json.dumps(json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())))
+                    return
+                if request.full_url.endswith('/rpc/hof_subscription_checkout_schema_snapshot'):
+                    yield io.StringIO(json.dumps(json.loads(MODULE.CHECKOUT_CONTRACT.read_text())))
+                    return
                 if request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'):
                     yield io.StringIO(json.dumps(json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())))
                     return
@@ -198,6 +222,12 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
 
         @contextmanager
         def open_fixture(request, timeout):
+            if request.full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())))
+                return
+            if request.full_url.endswith('/rpc/hof_subscription_checkout_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.CHECKOUT_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'):
                 yield io.StringIO(json.dumps(json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())))
                 return
@@ -246,6 +276,12 @@ class ProductionSchemaReadinessTests(unittest.TestCase):
         @contextmanager
         def open_fixture(request, timeout):
             calls.append(request.full_url)
+            if request.full_url.endswith('/rpc/hof_store_purchase_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.STORE_PURCHASE_CONTRACT.read_text())))
+                return
+            if request.full_url.endswith('/rpc/hof_subscription_checkout_schema_snapshot'):
+                yield io.StringIO(json.dumps(json.loads(MODULE.CHECKOUT_CONTRACT.read_text())))
+                return
             if request.full_url.endswith('/rpc/hof_disclosure_signing_reservation_schema_snapshot'):
                 yield io.StringIO(json.dumps(json.loads(MODULE.DISCLOSURE_SIGNING_CONTRACT.read_text())))
                 return

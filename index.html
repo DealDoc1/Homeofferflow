@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script defer src="/assets/subscription-checkout-request.js?v=20261210-confirm-replacement"></script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#173f35" />
+  <meta name="theme-color" content="#0d1f35" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -3036,7 +3037,7 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
 </style>
 
 <script defer src="/assets/uploaded-pdf-signing-placement.js"></script>
-<script defer src="/assets/saved-disclosure-attachment.js?v=20261022-summary1"></script>
+<script defer src="/assets/saved-disclosure-attachment.js?v=20261208-native-selection"></script>
 <link rel="stylesheet" href="/assets/agent-build-readiness-share.css">
 <script defer src="/assets/agent-build-readiness-share.js"></script>
 </head>
@@ -6836,6 +6837,11 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
     if (!response.ok || payload.ok !== true || !Object.prototype.hasOwnProperty.call(payload, 'subscription')) {
       throw new Error(payload.error || 'Your subscription could not be loaded.');
     }
+    if (payload.subscription !== null && (typeof payload.subscription !== 'object' || Array.isArray(payload.subscription) ||
+        typeof payload.subscription.status !== 'string' || !payload.subscription.status ||
+        typeof payload.subscription.plan !== 'string' || !Number.isInteger(payload.subscription.packet_limit))) {
+      throw new Error('Your subscription could not be loaded.');
+    }
     return payload.subscription;
   };
 
@@ -7206,24 +7212,31 @@ window.addEventListener('load', () => { try { if (typeof checkBillingReturn === 
       logOfferEvent(null, 'subscription_checkout_started', '', 'Stripe subscription checkout started.', { source: normalizedSource, plan: normalizedPlan, billing: normalizedBilling });
 
       timeout = setTimeout(() => controller.abort(), 60000);
-      const response = await fetch('/api/create-subscription-checkout', {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + accessToken
-        },
-        body: JSON.stringify({
+      const result = await window.hofRequestSubscriptionCheckout({
+        payload: {
           plan: normalizedPlan,
           billing: normalizedBilling,
           role: normalizedPlan,
           email,
           userId: user?.id || ''
+        },
+        isCurrent,
+        signal: controller.signal,
+        send: payload => fetch('/api/create-subscription-checkout', {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + accessToken
+          },
+          body: JSON.stringify(payload)
         })
       });
-
-      const result = await response.json();
-      if (!response.ok || result.error) throw new Error(result.error || 'Could not start subscription checkout.');
+      if (!isCurrent()) return;
+      if (result.cancelled) {
+        setSubscriptionActionStatus('Your previous checkout is still open.');
+        return;
+      }
       if (!isCurrent()) return;
       if (!result.url) throw new Error('Stripe did not return a checkout URL.');
       // The checkout endpoint records the redirect milestone only after
@@ -23938,13 +23951,15 @@ function hofSpreadsheetCsvCell(value) {
       packet_limit:role === 'investor' ? 15 : 10
     };
     try {
-      const subscription = await root.hofLoadAgentSubscription?.();
+      const subscription = await root.hofLoadAgentSubscription();
       if (!isCurrent()) return null;
       root.hofAuth.subscription = subscription || fallback;
+      root.hofAuth.subscriptionReadUnavailable = false;
     } catch(error) {
       if (!isCurrent()) return null;
       console.warn('Subscription load failed:', error);
       root.hofAuth.subscription = fallback;
+      root.hofAuth.subscriptionReadUnavailable = true;
     }
     root.renderSubscriptionCard?.();
     return root.hofAuth.subscription;
@@ -23952,6 +23967,21 @@ function hofSpreadsheetCsvCell(value) {
 
   const priorSubscriptionRender = root.renderSubscriptionCard;
   root.renderSubscriptionCard = function renderSubscriptionCard() {
+    const unavailableCard = document.getElementById('subscriptionUsageCard');
+    if (unavailableCard && root.hofAuth?.subscriptionReadUnavailable === true) {
+      unavailableCard.innerHTML = `
+        <div class="subscription-top">
+          <div class="subscription-plan">Subscription status unavailable</div>
+          <span class="subscription-status warn">Refresh needed</span>
+        </div>
+        <p style="color:var(--gray);font-size:.85rem;line-height:1.5;">We could not verify your current subscription. Your saved offers are unchanged. Refresh status before starting another plan.</p>
+        <div class="account-actions-row">
+          <button class="btn-primary" type="button" onclick="loadOrCreateSubscription()">Refresh status</button>
+          <button class="btn-secondary" type="button" onclick="showAccountTab('offers')">My Offers</button>
+        </div>
+        <div id="subscriptionActionStatus" class="platform-status" role="status" aria-live="polite" aria-atomic="true"></div>`;
+      return;
+    }
     if (typeof priorSubscriptionRender === 'function') priorSubscriptionRender();
     const card = document.getElementById('subscriptionUsageCard');
     if (!card) return;
@@ -25703,6 +25733,8 @@ function hofSpreadsheetCsvCell(value) {
   function openDraftDialog(source) {
     document.getElementById('txr1507AgreementDialog')?.remove();
     const modal = document.createElement('div');
+    modal.dataset.saveRequestId = root.crypto.randomUUID();
+    modal.dataset.saveRequestOwnerId = root.hofAuth?.session?.user?.id || "";
     modal.id = 'txr1507AgreementDialog';
     modal.className = 'hof-agreement-modal';
     modal.innerHTML = `
@@ -25758,10 +25790,11 @@ function hofSpreadsheetCsvCell(value) {
     const form = new FormData(event.currentTarget);
     const submit = event.currentTarget.querySelector('button[type="submit"]');
     const status = modal.querySelector('#txr1507DraftStatus');
+    if (!modal.dataset.saveRequestOwnerId || modal.dataset.saveRequestOwnerId !== root.hofAuth?.session?.user?.id) { modal.remove(); return; }
     if (submit.disabled) return;
     const clientNames = [form.get('clientOne'), form.get('clientTwo')].map(value => String(value || '').trim()).filter(Boolean);
     const payload = {
-      action: 'create_txr_1507_draft', formCode: FORM_CODE, formSourceId: source.id, clientNames,
+      action: 'create_txr_1507_draft', formCode: FORM_CODE, formSourceId: source.id, clientNames, requestId: modal.dataset.saveRequestId,
       marketArea: form.get('marketArea'), termStart: form.get('termStart'), termEnd: form.get('termEnd'),
       serviceLevel: form.get('serviceLevel'), showingFee: form.get('showingFee'), intermediary: form.get('intermediary'), signerPlan: form.get('signerPlan'),
       compensation: { purchasePercentage: form.get('purchasePercentage'), purchaseFlatFee: form.get('purchaseFlatFee'), leaseOneMonthPercentage: form.get('leaseOneMonthPercentage'), leaseTotalRentsPercentage: form.get('leaseTotalRentsPercentage'), leaseFlatFee: form.get('leaseFlatFee') }
@@ -25772,13 +25805,19 @@ function hofSpreadsheetCsvCell(value) {
       const token = root.hofAuth?.session?.access_token;
       const response = await fetch('/api/admin-dashboard', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${token}` }, body:JSON.stringify(payload) });
       const result = await response.json();
+      if (modal.dataset.saveRequestOwnerId !== root.hofAuth?.session?.user?.id) { modal.remove(); return; }
       if (!response.ok) throw new Error(result.error || 'Could not save the agreement draft.');
       submit.setAttribute('aria-busy', 'false'); submit.textContent = 'Draft ready'; status.className = 'hof-iabs-status ready';
       status.innerHTML = 'Agreement ready. <button type="button" class="btn-secondary">Review and send</button>';
       status.querySelector('button').addEventListener('click', async () => { modal.remove(); await root.hofOpenPreparedAgreement?.(); });
     } catch (error) {
+      if (modal.dataset.saveRequestOwnerId !== root.hofAuth?.session?.user?.id) { modal.remove(); return; }
       console.error('Buyer representation agreement preparation failed:', error);
       status.className = 'hof-iabs-status error'; status.textContent = window.hofCustomerActionError?.(error, 'We couldn’t prepare the representation agreement. Please review your answers and try again.') || 'We couldn’t prepare the representation agreement. Please review your answers and try again.';
+      const recovery = document.createElement('button');
+      recovery.type = 'button'; recovery.className = 'btn-secondary'; recovery.textContent = 'Check saved documents';
+      recovery.addEventListener('click', async () => { modal.remove(); await root.hofOpenPreparedAgreement?.(); });
+      status.appendChild(recovery);
       submit.disabled = false; submit.setAttribute('aria-busy', 'false'); submit.textContent = 'Prepare agreement';
     }
   }
@@ -25844,6 +25883,8 @@ function hofSpreadsheetCsvCell(value) {
   function openLongDraftDialog(source) {
     document.getElementById('txr1501AgreementDialog')?.remove();
     const modal = document.createElement('div');
+    modal.dataset.saveRequestId = root.crypto.randomUUID();
+    modal.dataset.saveRequestOwnerId = root.hofAuth?.session?.user?.id || "";
     modal.id = 'txr1501AgreementDialog'; modal.className = 'hof-agreement-modal';
     modal.innerHTML = `
       <form class="hof-agreement-dialog" id="txr1501AgreementForm">
@@ -25895,10 +25936,11 @@ function hofSpreadsheetCsvCell(value) {
     const form = new FormData(event.currentTarget);
     const submit = event.currentTarget.querySelector('button[type="submit"]');
     const status = modal.querySelector('#txr1501DraftStatus');
+    if (!modal.dataset.saveRequestOwnerId || modal.dataset.saveRequestOwnerId !== root.hofAuth?.session?.user?.id) { modal.remove(); return; }
     if (submit.disabled) return;
     const clientNames = [form.get('clientOne'), form.get('clientTwo')].map(value => String(value || '').trim()).filter(Boolean);
     const payload = {
-      action: 'create_txr_1501_draft', formCode: FORM_CODE, formSourceId: source.id, clientNames,
+      action: 'create_txr_1501_draft', formCode: FORM_CODE, formSourceId: source.id, clientNames, requestId: modal.dataset.saveRequestId,
       clientAddress: form.get('clientAddress'), clientCityStateZip: form.get('clientCityStateZip'), clientPhone: form.get('clientPhone'), clientEmail: form.get('clientEmail'),
       marketArea: form.get('marketArea'), termStart: form.get('termStart'), termEnd: form.get('termEnd'),
       retainerAmount: form.get('retainerAmount'), retainerTreatment: form.get('retainerTreatment'), protectionDays: form.get('protectionDays'), paymentCounty: form.get('paymentCounty'), intermediary: form.get('intermediary'), signerPlan: form.get('signerPlan'),
@@ -25910,13 +25952,19 @@ function hofSpreadsheetCsvCell(value) {
       const token = root.hofAuth?.session?.access_token;
       const response = await fetch('/api/admin-dashboard', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${token}` }, body:JSON.stringify(payload) });
       const result = await response.json();
+      if (modal.dataset.saveRequestOwnerId !== root.hofAuth?.session?.user?.id) { modal.remove(); return; }
       if (!response.ok) throw new Error(result.error || 'Could not save the agreement draft.');
       submit.setAttribute('aria-busy', 'false'); submit.textContent = 'Draft ready'; status.className = 'hof-iabs-status ready';
       status.innerHTML = 'Agreement ready. <button type="button" class="btn-secondary">Review and send</button>';
       status.querySelector('button').addEventListener('click', async () => { modal.remove(); await root.hofOpenPreparedAgreement?.(); });
     } catch (error) {
+      if (modal.dataset.saveRequestOwnerId !== root.hofAuth?.session?.user?.id) { modal.remove(); return; }
       console.error('Listing agreement preparation failed:', error);
       status.className = 'hof-iabs-status error'; status.textContent = window.hofCustomerActionError?.(error, 'We couldn’t prepare the listing agreement. Please review your answers and try again.') || 'We couldn’t prepare the listing agreement. Please review your answers and try again.';
+      const recovery = document.createElement('button');
+      recovery.type = 'button'; recovery.className = 'btn-secondary'; recovery.textContent = 'Check saved documents';
+      recovery.addEventListener('click', async () => { modal.remove(); await root.hofOpenPreparedAgreement?.(); });
+      status.appendChild(recovery);
       submit.disabled = false; submit.setAttribute('aria-busy', 'false'); submit.textContent = 'Prepare agreement';
     }
   }
@@ -29409,7 +29457,7 @@ function hofSpreadsheetCsvCell(value) {
     .hof-custom-package-dialog .hof-agreement-footer button { flex:1 1 100%; }
   }
 </style>
-<script src="/assets/agent-custom-document-package.js?v=20261206-disclosure-package"></script>
+<script src="/assets/agent-custom-document-package.js?v=20261209-package-creation-reservation"></script>
 <link rel="stylesheet" href="/assets/contract-offer-terms.css?v=20261210-confirmed-terms">
 <script charset="utf-8" src="/assets/contract-offer-terms.js?v=20261210-confirmed-terms"></script>
 <script src="/assets/contract-review-upload.js?v=20261210-confirmed-terms"></script>

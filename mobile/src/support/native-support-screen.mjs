@@ -1,0 +1,47 @@
+import {WEB_SUPPORT_FIELDS as fields} from './web-support-fields.generated.mjs';
+export function createNativeSupportScreen({React,SafeAreaView,ScrollView,View,Text,TextInput,Pressable,ActivityIndicator,Alert,KeyboardAvoidingView,Platform,colors}){
+ const h=React.createElement,{useState,useRef,useEffect}=React;
+ const styles={screen:{flex:1,backgroundColor:colors.paper},header:{padding:20,borderBottomWidth:1,borderColor:colors.line},content:{padding:20},title:{fontSize:23,fontWeight:'700',color:colors.ink,marginBottom:12},label:{fontSize:16,color:colors.ink,lineHeight:24,marginBottom:10},hint:{fontSize:14,color:colors.muted,lineHeight:22,marginBottom:12},input:{minHeight:110,borderWidth:1,borderColor:colors.line,borderRadius:8,padding:12,fontSize:16,lineHeight:24,color:colors.ink,backgroundColor:colors.card,textAlignVertical:'top',marginBottom:12},short:{minHeight:48},choices:{flexDirection:'row',flexWrap:'wrap',gap:8,marginBottom:18},choice:{minHeight:48,minWidth:130,flexGrow:1,padding:12,borderWidth:1,borderColor:colors.line,borderRadius:8,backgroundColor:colors.card,justifyContent:'center'},selected:{borderColor:colors.accent,backgroundColor:colors.paleAccent},button:{minHeight:48,padding:14,borderWidth:1,borderColor:colors.line,borderRadius:8,marginVertical:6,justifyContent:'center'},primary:{backgroundColor:colors.accent},buttonText:{fontSize:16,fontWeight:'700',color:colors.ink},primaryText:{color:colors.accentText},error:{fontSize:16,lineHeight:24,color:colors.red,marginBottom:12}};
+ return function NativeSupportScreen({model,onClose,closeRequestRef}){
+  const scroll=useRef(null),ref=useRef(null);if(ref.current?.model!==model){if(ref.current)ref.current.active=false;ref.current={model,active:true,prompt:false};}
+  const token=ref.current,current=()=>ref.current===token&&token.active&&model.isCurrent();
+  const[topics,setTopics]=useState({model,open:false});
+  const expanded=topics.model===model&&topics.open;
+  const[snapshot,setSnapshot]=useState(()=>({model,value:model.getSnapshot()}));const state=snapshot.model===model?snapshot.value:model.getSnapshot();
+  const close=()=>{
+   if(!current()||token.prompt)return;const value=model.getSnapshot();if(value.busy&&value.phase==='sending')return;
+   const finish=()=>{token.prompt=false;if(!current()||model.getSnapshot().busy&&model.getSnapshot().phase==='sending')return;token.active=false;onClose();};
+   if(!value.isDirty&&!value.hasPendingRequest||value.phase==='confirmed')return finish();
+   token.prompt=true;Alert.alert('Close support?',value.hasPendingRequest?'Your request reference will be kept so you can check it again. Message text is not saved on this device.':'Unsaved message text will be discarded.',[
+    {text:'Keep open',style:'cancel',onPress:()=>{token.prompt=false;}},{text:'Close support',style:'destructive',onPress:finish}
+   ],{cancelable:false});
+  };
+  useEffect(()=>{token.active=true;const off=model.subscribe(value=>{if(ref.current===token&&token.active)setSnapshot({model,value});});void model.load();return()=>{token.active=false;off();Promise.resolve().then(()=>{if(!token.active)model.dispose();});};},[model]);
+  useEffect(()=>{if(closeRequestRef)closeRequestRef.current=close;return()=>{if(closeRequestRef?.current===close)closeRequestRef.current=null;};},[model,onClose,state.phase,state.busy]);
+  useEffect(()=>{if(state.error||state.phase==='confirmed')scroll.current?.scrollTo?.({y:0,animated:false});},[model,state.error,state.phase]);
+  if(!current())return null;
+  const editable=state.phase==='editing'&&!state.busy;
+  const button=(label,action,{disabled=false,primary=false,allowReading=false}={})=>h(Pressable,{accessibilityRole:'button',accessibilityLabel:label,accessibilityState:{disabled,busy:state.busy},disabled,onPress:()=>{if(current()&&!token.prompt&&(!model.getSnapshot().busy||allowReading&&model.getSnapshot().phase!=='sending'))return action();},style:[styles.button,primary&&styles.primary,disabled&&{opacity:0.6}]},h(Text,{style:[styles.buttonText,primary&&styles.primaryText]},label));
+  const error=name=>state.errors[name]?h(Text,{accessibilityLiveRegion:'polite',style:styles.error},state.errors[name]):null;
+  const choices=(name,label,options)=>h(View,{key:name},h(Text,{accessibilityRole:'header',style:styles.label},label),h(View,{style:styles.choices},...options.map(option=>h(Pressable,{key:option.value,accessibilityRole:'radio',accessibilityLabel:`${label}: ${option.label}`,accessibilityState:{checked:state.form[name]===option.value,disabled:!editable},disabled:!editable,onPress:()=>{if(current()&&!token.prompt&&model.change(name,option.value)&&name==='issueType')setTopics({model,open:false});},style:[styles.choice,state.form[name]===option.value&&styles.selected]},h(Text,{style:styles.label},option.label)))),error(name));
+  const input=(name,label,{short=false,placeholder=''}={})=>h(View,{key:name},h(Text,{style:styles.label},label),h(TextInput,{accessibilityLabel:label,value:state.form[name],onChangeText:value=>{if(current()&&!token.prompt)model.change(name,value);},editable,maxLength:short?160:8000,multiline:!short,autoCorrect:false,placeholder,placeholderTextColor:colors.muted,selectionColor:colors.accent,style:[styles.input,short&&styles.short]}),error(name));
+  const form=state.form;
+  return h(SafeAreaView,{style:styles.screen,onAccessibilityEscape:close},h(View,{style:styles.header},h(Text,{accessibilityRole:'header',style:styles.title},state.phase==='confirmed'?'Saved support request':'Get help or request a form'),button('Back to your workspace',close,{disabled:state.busy&&state.phase==='sending',allowReading:true})),
+   h(KeyboardAvoidingView||View,{style:{flex:1},behavior:Platform?.OS==='ios'?'padding':undefined},h(ScrollView,{ref:scroll,contentContainerStyle:styles.content,keyboardShouldPersistTaps:'handled'},
+    state.busy?h(ActivityIndicator,{color:colors.accent,accessibilityLabel:state.phase==='sending'?'Submitting support request':'Checking support request'}):null,
+    state.error?h(Text,{accessibilityLiveRegion:'polite',style:styles.error},state.error):null,
+    ['editing','sending','uncertain'].includes(state.phase)&&state.catalog?h(View,null,
+     h(Text,{style:styles.hint},'Submitting saves your request to your signed-in account. Unsubmitted message text is discarded when you close this form.'),
+     h(Text,{style:styles.hint},fields.privacyNote),
+     expanded?choices('issueType','Issue type',state.catalog.issueTypes.map(row=>({value:row.id,label:row.label}))):h(View,null,h(Text,{accessibilityRole:'header',style:styles.label},'Issue type'),h(Text,{style:styles.label},state.catalog.issueTypes.find(row=>row.id===form.issueType)?.label||'Choose a support topic')),
+     h(Pressable,{accessibilityRole:'button',accessibilityLabel:expanded?'Close issue choices':'Change issue type',accessibilityState:{expanded,disabled:!editable},disabled:!editable,onPress:()=>{if(current()&&!token.prompt&&model.getSnapshot().phase==='editing'&&!model.getSnapshot().busy)setTopics({model,open:!expanded});},style:[styles.button,{marginBottom:18}]},h(Text,{style:styles.buttonText},expanded?'Close issue choices':'Change issue type')),
+     form.issueType==='missing_addendum'?h(View,null,choices('transaction','What type of transaction is this for?',fields.transactions),input('formName','Which form or document do you need?',{short:true})):null,
+     input('message','What happened?',{placeholder:'What were you doing, what went wrong, and what did you expect?'}),
+     form.issueType==='ai_review'?h(View,null,choices('scenario','Calibration scenario',fields.scenarios),h(Pressable,{accessibilityRole:'checkbox',accessibilityLabel:fields.anonymizedLabel,accessibilityState:{checked:form.anonymized,disabled:!editable},disabled:!editable,onPress:()=>{if(current()&&!token.prompt)model.change('anonymized',!model.getSnapshot().form.anonymized);},style:[styles.choice,{marginBottom:12},form.anonymized&&styles.selected]},h(Text,{style:styles.label},`${form.anonymized?'☑':'☐'} ${fields.anonymizedLabel}`)),error('anonymized'),...fields.structured.map(field=>field.options.length?choices(field.name,field.label,field.options):input(field.name,field.label,{placeholder:field.placeholder}))):null,
+     h(Text,{style:styles.hint},'The complete request, including structured notes, must fit within 4,000 characters.'),
+     state.phase==='editing'?button('Submit support request',()=>{setTopics({model,open:false});return model.submit();},{primary:true,disabled:state.busy}):null):null,
+    state.phase==='uncertain'||state.hasPendingRequest&&state.phase!=='confirmed'?button('Check existing request',()=>model.check(),{disabled:state.busy}):null,
+    state.phase==='confirmed'?h(View,null,h(Text,{accessibilityLiveRegion:'polite',style:styles.label},state.recovered?'Your existing support request is saved. No replacement request was submitted.':'Your support request is saved. Keep the reference below for follow-up.'),h(Text,{style:styles.label},`Request type: ${state.catalog?.issueTypes.find(t=>t.id===state.receipt.issueType)?.label||state.receipt.issueType}`),h(Text,{selectable:true,style:styles.label},`Reference: ${state.receipt.id}`),h(Text,{style:styles.hint},`Saved: ${new Date(state.receipt.createdAt).toLocaleString()}`),state.canStartAnother?button('Start another support request',()=>model.startAnother()):button('Check saved request',()=>model.check(),{disabled:state.busy})):null,
+    ['idle','error'].includes(state.phase)?button('Reload support',()=>model.load(),{disabled:state.busy}):null)));
+ };
+}

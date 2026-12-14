@@ -26,6 +26,7 @@ const style = block('style', 'hof-txr1507-drafts-v1');
       button{padding:12px;border-radius:6px} ${style}
       </style></head><body><div id="accountPanelRelationships"></div>
       <script>
+      Object.defineProperty(window.crypto,'randomUUID',{value:()=> '33333333-3333-4333-8333-333333333333'});
       window.hofAuth={role:'agent',session:{user:{id:'qa'},access_token:'offline-test'}};
       window.hofLoadApprovedBrokerageSource=async()=>({id:'00000000-0000-0000-0000-000000000001',source_revision:'06-15-26'});
       window.savedPayloads=[];window.fetch=async(_,options)=>{window.savedPayloads.push(JSON.parse(options.body));return {ok:true,json:async()=>({id:'offline-draft'})};};

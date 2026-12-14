@@ -43,6 +43,7 @@
       "excludeFiles": "{tests/**,docs/**,assets/**,supabase/**,scripts/**,__pycache__/**,**/__pycache__/**,**/*.pyc,lib/fonts/**}"
     },
     "api/create-billing-portal/index.py": {
+      "maxDuration": 180,
       "excludeFiles": "{tests/**,docs/**,assets/**,supabase/**,scripts/**,__pycache__/**,**/__pycache__/**,**/*.pyc,lib/fonts/**}"
     },
     "api/create-subscription-checkout/index.py": {
@@ -69,6 +70,10 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/api/address-lookup",
+      "destination": "/api/create-checkout?__hof_route=address-lookup"
+    },
     {
       "source": "/api/offer-draft",
       "destination": "/api/create-checkout?__hof_route=offer-draft"

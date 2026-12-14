@@ -29,6 +29,7 @@ class OfferResponse:
     def json(self):
         return [{
             "id": "11111111-1111-1111-1111-111111111111",
+            "user_id": "user-456",
             "status": "Generated",
             "signwell_document_id": None,
             "offer_data": {"address": "1438 Whitaker Road", "buyerEmail": "buyer@example.com"},

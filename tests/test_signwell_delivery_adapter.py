@@ -2,6 +2,7 @@
 import asyncio
 import copy
 import importlib.util
+import json as json_module
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -114,10 +115,10 @@ class DeliveryFixture:
         self.test.assertIn('signwell_document_id=eq.' + self.row['signwell_document_id'], query)
         return [copy.deepcopy(self.row)]
 
-    async def deliver(self):
+    async def deliver(self, **options):
         return await MODULE._deliver_tracked_signwell_request(
             USER, self.table, copy.deepcopy(self.row), self.field,
-            copy.deepcopy(self.row[self.field]), copy.deepcopy(self.payload), copy.deepcopy(self.context))
+            copy.deepcopy(self.row[self.field]), copy.deepcopy(self.payload), copy.deepcopy(self.context), **options)
 
 
 class SignwellDeliveryAdapterTests(unittest.TestCase):
@@ -130,6 +131,34 @@ class SignwellDeliveryAdapterTests(unittest.TestCase):
                     factory.return_value.__aenter__.return_value = fixture.client
                     asyncio.run(scenario(fixture))
                     fixture.client.delete.assert_not_awaited()
+
+    def test_native_creation_reservation_precedes_string_only_provider_metadata(self):
+        async def scenario(f):
+            f.payload['metadata']['document_content_fingerprints'] = ['fictional-reviewed-source']
+            original = f.post
+            async def checked(url, *, json, **kwargs):
+                if url.endswith('/documents'):
+                    journal = f.row[f.field] if f.field == 'signwell_delivery_journal' else f.row[f.field][DELIVERY.JOURNAL_KEY]
+                    self.assertEqual(journal['phase'], 'creating')
+                    self.assertEqual(journal['document_id'], '')
+                    self.assertRegex(journal['fingerprint'], r'^[a-f0-9]{64}$')
+                    self.assertTrue(all(isinstance(value, str) for value in json['metadata'].values()))
+                    self.assertEqual(json_module.loads(json['metadata']['document_content_fingerprints']), ['fictional-reviewed-source'])
+                return await original(url, json=json, **kwargs)
+            f.client.post.side_effect = checked
+            result = await f.deliver(reserve_creation=True)
+            self.assertEqual(result['state'], 'sent')
+            self.assertEqual((f.creates, f.sends), (1, 1))
+            self.assertEqual(f.payload['metadata']['document_content_fingerprints'], ['fictional-reviewed-source'])
+        self.run_case(scenario)
+
+    def test_failed_native_creation_reservation_never_creates_a_provider_document(self):
+        async def scenario(f):
+            f.reject_claim = True
+            with self.assertRaises(DELIVERY.DeliveryPending):
+                await f.deliver(reserve_creation=True)
+            self.assertEqual((f.creates, f.sends), (0, 0))
+        self.run_case(scenario)
 
     def test_wrong_source_file_group_preserves_tracked_draft_without_sending(self):
         async def scenario(f):

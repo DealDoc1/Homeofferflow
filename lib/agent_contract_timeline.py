@@ -7,6 +7,18 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 TRACKING_VERSION = 2
 
 
+def can_track_offer(row):
+    """Shared existing website/native eligibility; signatures do not infer acceptance."""
+    data = row.get('offer_data') if isinstance(row.get('offer_data'), dict) else {}
+    status = ' '.join(str(row.get('status') or '').strip().lower().replace('_', ' ').replace('-', ' ').split())
+    signwell = data.get('signwell') if isinstance(data.get('signwell'), dict) else {}
+    packet = bool(row.get('signwell_document_id') or data.get('signwellDocumentId') or signwell.get('document_id'))
+    prepared = status in {'generated', 'created', 'draft not sent'} or packet
+    signing = any(word in status for word in ('awaiting', 'sent', 'viewed', 'partial'))
+    signed = status in {'signed', 'buyer signed', 'buyer signatures complete', 'fully signed', 'completed', 'complete', 'accepted'}
+    return bool((prepared or signing or signed) and not any(word in status for word in ('deleted', 'expired', 'declined', 'rejected', 'cancel')))
+
+
 def _date(value, label, *, required=False):
     if value in (None, "") and not required:
         return ""

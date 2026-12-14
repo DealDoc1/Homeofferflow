@@ -10,12 +10,12 @@ class SavedDisclosureAttachmentTests(unittest.TestCase):
     def test_selection_helper_cache_bust_reaches_installed_shell(self):
         html=(ROOT/'index.html').read_text()
         worker=(ROOT/'service-worker.js').read_text()
-        asset='/assets/saved-disclosure-attachment.js?v=20261022-summary1'
+        asset='/assets/saved-disclosure-attachment.js?v=20261208-native-selection'
         self.assertIn(asset,html)
         self.assertIn("'"+asset+"'",worker)
         version = re.search(r"const SHELL_CACHE = 'homeofferflow-shell-v(\d+)'", worker)
         self.assertIsNotNone(version)
-        self.assertGreaterEqual(int(version.group(1)), 130)
+        self.assertGreaterEqual(int(version.group(1)), 249)
 
     def test_selected_reviewed_disclosure_shows_bound_parties_without_exposing_email(self):
         script = r'''
@@ -90,3 +90,21 @@ assert.throws(()=>validateAddition([],{...doc,base64:''}),/could not/);
         placement=(ROOT/'assets/uploaded-pdf-signing-placement.js').read_text()
         self.assertIn('homeOfferFlowDisclosureReceipt:source.homeOfferFlowDisclosureReceipt',placement)
         self.assertIn('Buyer acknowledgments included automatically',placement)
+
+    def test_native_signed_choice_reopens_as_explicit_web_retrieval_and_can_be_removed(self):
+        script = r'''
+const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
+class Element{constructor(){this.children=[];this.events={};}replaceChildren(){this.children=[];}appendChild(child){this.children.push(child);}addEventListener(name,fn){this.events[name]=fn;}}
+const boxes={purchaseDisclosureSelection:new Element(),purchaseDisclosureReview:new Element()};
+const state={data:{address:'123 QA Road',purchaseSignedDisclosureId:'signed',purchaseSignedDisclosureSha256:'a'.repeat(64),purchaseSignedDisclosureSummary:{ownerId:'owner'}}};
+const root={hofAuth:{session:{user:{id:'owner'}}},saveDraft(){},saveOfferDraftToSupabase:async()=>({id:'offer'})};
+const document={getElementById:id=>boxes[id]||null,createElement:()=>new Element()};
+vm.runInNewContext(fs.readFileSync('assets/saved-disclosure-attachment.js','utf8'),{window:root,state,document});
+root.hofRenderPurchaseDisclosureSelection();const box=boxes.purchaseDisclosureSelection;
+assert.equal(box.hidden,false);assert.match(box.children[0].textContent,/Retrieve its current PDF/);
+let retrieved=0;root.hofChooseSavedDisclosure=()=>retrieved++;box.children.find(node=>node.textContent==='Retrieve saved disclosure').events.click();assert.equal(retrieved,1);
+(async()=>{await box.children.find(node=>node.textContent==='Remove selection').events.click();assert.equal(state.data.purchaseSignedDisclosureId,undefined);assert.equal(state.data.purchaseSignedDisclosureSha256,undefined);assert.equal(box.hidden,true);
+state.data.purchaseSignedDisclosureId='other';state.data.purchaseSignedDisclosureSummary={ownerId:'other-owner'};root.hofRenderPurchaseDisclosureSelection();assert.equal(box.hidden,true);})().catch(error=>{console.error(error);process.exitCode=1;});
+'''
+        result=subprocess.run(['node','-e',script],cwd=ROOT,capture_output=True,text=True,timeout=20)
+        self.assertEqual(result.returncode,0,result.stderr)

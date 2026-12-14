@@ -108,3 +108,12 @@ def current_review(link: dict, draft: dict, render_revision: str) -> bool:
         return False
     return (version == reviewed and link.get("review_render_revision") == render_revision
             and not link.get("revoked_at"))
+
+
+def seller_review_attested(link, draft, render_revision, seller_index, seller_name):
+    """The shared durable per-seller rule used by signing and native progress."""
+    return bool(link.get('seller_index') == seller_index
+                and current_review(link, draft, render_revision)
+                and seller_name_matches(link.get('seller_name'), [seller_name])
+                and seller_name_matches(link.get('seller_attested_name'), [seller_name])
+                and link.get('seller_attested_at'))

@@ -1,0 +1,18 @@
+{
+  "name": "HomeOfferFlow",
+  "appleSubtitle": "Transaction workspace",
+  "applePromotionalText": "Review offers, drafts, and signing progress with HomeOfferFlow.",
+  "appleKeywords": "real estate,agent,offers,transactions,signatures,documents,workflow",
+  "googleShortDescription": "Review offers, drafts, signing progress, and transaction work on the go.",
+  "fullDescription": "HomeOfferFlow helps real-estate professionals manage transaction work on the go.\n\nSign in to review saved offers, search older transactions, manage offer drafts, reuse terms in a new offer, and check signing progress.\n\nWith HomeOfferFlow, you can:\n• Review saved offers and their current status\n• Search by buyer, property, or status, including older offers\n• Create or update offer drafts\n• Start a new offer using reusable terms while entering the new buyer and property\n• Review signing progress and delivery notices\n• Open client document and listing workflows in the HomeOfferFlow web workspace\n\nSome workflows open in the HomeOfferFlow web workspace so you can continue preparing and reviewing documents. Available tools depend on your account and the workflow.\n\nHomeOfferFlow provides software tools. It does not provide brokerage, legal, title, lending, or tax services. Review complete transaction documents and details before acting.",
+  "privacyPolicyUrl": "https://www.homeofferflow.com/privacy.html",
+  "supportUrl": "https://www.homeofferflow.com/support.html",
+  "marketingUrl": "https://www.homeofferflow.com/",
+  "releaseNotes": "Initial release of HomeOfferFlow. Sign in to review offers, manage drafts, search saved transactions, and check signing progress.",
+  "pendingBeforeSubmission": [
+    "Capture current app screenshots with synthetic data only; do not use customer packets.",
+    "Complete Apple App Privacy and Google Play Data safety declarations after reviewing the shipped binary and every included SDK.",
+    "Confirm age/content ratings, store categories, support contact, territories, and account availability.",
+    "Review the final listing against the signed build and the then-current store policies."
+  ]
+}

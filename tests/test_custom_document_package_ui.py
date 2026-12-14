@@ -162,9 +162,10 @@ process.stdout.write(JSON.stringify([empty, populated]));
         self.assertIn("@media(max-width:600px)", HTML)
         self.assertIn("max-height:min(60dvh,36rem)", HTML)
         self.assertIn("hof-custom-package-search", HTML)
-        self.assertIn("agent-custom-document-package.js?v=20261206-disclosure-package", HTML)
+        self.assertTrue("agent-custom-document-package.js?v=20261209-package-creation-reservation" in HTML,
+                        "The package script must use the current creation-reservation cache key.")
         self.assertRegex(WORKER, r"homeofferflow-shell-v\d+")
-        self.assertIn("/assets/agent-custom-document-package.js?v=20261206-disclosure-package", WORKER)
+        self.assertIn("/assets/agent-custom-document-package.js?v=20261209-package-creation-reservation", WORKER)
 
     def test_saved_untracked_draft_can_edit_client_details(self):
         self.assertIn("packageId && packageStatus === 'draft' && !packageDeliveryTracked", SCRIPT)

@@ -6,9 +6,7 @@ import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from tests.test_production_schema_readiness import MODULE as module
-BASE={"contract":module.EXPECTED_CONTRACT,"ready":True,"missing":[]}
-ENV={"SUPABASE_URL":"https://fictional.supabase.co","SUPABASE_SERVICE_ROLE_KEY":"sb_secret_fictional"}
+from tests.test_native_cancellation_schema_readiness import module, BASE, ENV
 from scripts.check_contract_upload_schema_snapshot import compare
 
 EXPECTED=json.loads(module.UPLOAD_CONTRACT.read_text())
@@ -111,6 +109,7 @@ class UploadReleaseSchemaTests(unittest.TestCase):
         with patch.dict(module.os.environ,{},clear=True):
             self.assertFalse(module.review_key_configured({'GEMINI_API_KEY':'[SENSITIVE]'}))
 
+
     def test_metadata_errors_never_print_provider_or_secret_response(self):
         env = {**ENABLED,'VERCEL_TOKEN':'PRIVATE_TOKEN','VERCEL_PROJECT_ID':'prj_fictional',
                'VERCEL_ORG_ID':'team_fictional'}
@@ -119,6 +118,7 @@ class UploadReleaseSchemaTests(unittest.TestCase):
         with patch.dict(module.os.environ,env,clear=True),patch.object(module,'fetch_readiness',return_value=BASE),patch.object(module,'urlopen',side_effect=ValueError('PRIVATE_RESPONSE')),redirect_stderr(output):
             self.assertEqual(module.main([]),2)
         self.assertNotIn('PRIVATE',output.getvalue())
+
 
     def test_disabled_legacy_release_avoids_new_probe_or_configuration(self):
         self.assertEqual(self.main(ENV)[::2],(0,0))

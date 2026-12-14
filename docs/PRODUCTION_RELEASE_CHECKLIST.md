@@ -27,17 +27,13 @@ visual-QA gates required for a packet or legal-form release.
 - [ ] Run the full automated suite:
 
   ```bash
-  PYTHONPATH=/private/tmp/homeofferflow_test_deps:/Users/andrewchristian/.cache/codex-runtimes/codex-primary-runtime/dependencies/python \
-  /Users/andrewchristian/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3 \
-  -m unittest discover -s tests -p 'test_*.py'
+  PYTHONPATH=. python -m unittest discover -s tests -p 'test_*.py'
   ```
 
 - [ ] Run the release preflight from the exact commit intended for production:
 
   ```bash
-  PYTHONPATH=/private/tmp/homeofferflow_test_deps:/Users/andrewchristian/.cache/codex-runtimes/codex-primary-runtime/dependencies/python \
-  /Users/andrewchristian/.cache/codex-runtimes/codex-primary-runtime/dependencies/python/bin/python3 \
-  scripts/release_preflight.py --base origin/main \
+  PYTHONPATH=. python scripts/release_preflight.py --base "$DEPLOYED_SHA" \
   --expected-deploy-author-email andrewchri@gmail.com
   ```
 

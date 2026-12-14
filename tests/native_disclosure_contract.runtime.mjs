@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+import {disclosureDraftId, projectDisclosureDraft} from '../mobile/src/api/disclosure-drafts.mjs';
+import {uuidV5} from '../mobile/tests/helpers/representation-fixtures.mjs';
+const {result, owner, requestId, intake} = JSON.parse(readFileSync(0, 'utf8'));
+const draftId = disclosureDraftId(owner, requestId, uuidV5);
+assert.equal(result.nativeDisclosureDraftVersion, 1); assert.equal(result.workflowActivated, false);
+const projected = projectDisclosureDraft(result.draft, {userId: owner, draftId});
+assert.deepEqual(projected.intake, intake); assert.equal(projected.editable, true);
+console.log('Actual Python handler disclosure projects in native SDK with matching UUIDv5');

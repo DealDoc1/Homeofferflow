@@ -7,13 +7,16 @@ BRIEF = (ROOT / "docs" / "MOBILE_APP_PRODUCT_BRIEF.md").read_text(encoding="utf-
 
 
 class MobileAppProductBriefTests(unittest.TestCase):
-    def test_brief_keeps_the_pwa_as_the_current_mobile_product(self):
-        self.assertIn("responsive and installable as a web/PWA experience", BRIEF)
-        self.assertIn("supported mobile product", BRIEF)
+    def test_brief_requires_full_native_workflows_without_website_handoffs(self):
+        normalized = " ".join(BRIEF.split())
+        self.assertIn("there is no public native-store launch", normalized)
+        self.assertIn("native app to work like the website without browser handoffs", normalized)
+        self.assertIn("create, save, resume, duplicate and fully edit buyer-offer interviews", normalized)
+        self.assertIn("complete representation, listing and custom document packages in the app", normalized)
 
     def test_native_scope_is_agent_first_and_reuses_authorization(self):
         for phrase in (
-            "agent-first iOS and Android companion app",
+            "complete existing agent workflow inside iOS and Android",
             "Reuse Supabase Auth",
             "must never contain a service-role key",
             "existing RLS-protected tables",

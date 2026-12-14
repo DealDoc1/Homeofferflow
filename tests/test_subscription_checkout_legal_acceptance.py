@@ -1,3 +1,4 @@
+from tests.subscription_checkout_transport import MemoryCheckoutClient
 import importlib.util
 import io
 import json
@@ -28,21 +29,13 @@ def load_module(name, path):
 checkout = load_module("subscription_checkout_legal_acceptance", CHECKOUT_PATH)
 
 
-class StripeClient:
+class StripeClient(MemoryCheckoutClient):
     last_post = None
 
-    def __init__(self, *args, **kwargs):
-        pass
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *args):
-        return False
-
     def post(self, url, **kwargs):
-        self.__class__.last_post = (url, kwargs)
-        return type("Response", (), {"status_code": 200, "json": lambda self: {"url": "https://checkout.stripe.test/session"}, "text": ""})()
+        if url == 'https://api.stripe.com/v1/checkout/sessions':
+            self.__class__.last_post = (url, kwargs)
+        return super().post(url, **kwargs)
 
 
 class SubscriptionCheckoutLegalAcceptanceTests(unittest.TestCase):
@@ -59,7 +52,7 @@ class SubscriptionCheckoutLegalAcceptanceTests(unittest.TestCase):
         captured = {}
         request._json = lambda code, data: captured.update(code=code, data=data)
         request._require_supabase = lambda: None
-        request._verified_user = lambda _header: {"id": "user-1", "email": "agent@example.test"}
+        request._verified_user = lambda _header: {"id": "11111111-1111-4111-8111-111111111111", "email": "agent@example.test"}
         request._has_current_subscription = lambda _user_id: False
         return request, captured
 
@@ -82,7 +75,7 @@ class SubscriptionCheckoutLegalAcceptanceTests(unittest.TestCase):
         self.assertEqual(captured["code"], 200)
         self.assertIsNotNone(StripeClient.last_post)
         self.assertEqual(redirect_events, [{
-            "user_id": "user-1",
+            "user_id": "11111111-1111-4111-8111-111111111111",
             "plan": "agent",
             "billing": "monthly",
             "source": "homeofferflow",
@@ -95,7 +88,7 @@ class SubscriptionCheckoutLegalAcceptanceTests(unittest.TestCase):
         with patch.object(checkout.httpx, "Client", StripeClient):
             request.do_POST()
         self.assertEqual(captured["code"], 200)
-        self.assertEqual(captured["data"]["url"], "https://checkout.stripe.test/session")
+        self.assertTrue(captured["data"]["url"].startswith("https://checkout.stripe.com/c/pay/cs_test_"))
 
     def test_checkout_uses_the_validated_plan_role_not_a_browser_supplied_role(self):
         raw = json.dumps({"plan": "agent", "billing": "monthly", "role": "homebuyer"}).encode()
