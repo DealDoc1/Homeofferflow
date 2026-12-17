@@ -10848,6 +10848,9 @@ class handler(BaseHTTPRequestHandler):
             agent_landing_magic_link_request_count = len([
                 item for item in events if item.get("event_type") == "agent_landing_magic_link_requested"
             ])
+            agent_landing_magic_link_failure_count = len([
+                item for item in events if item.get("event_type") == "agent_landing_magic_link_failed"
+            ])
             agent_resource_links_expanded_count = len([
                 item for item in events if item.get("event_type") == "agent_resource_links_expanded"
             ])
@@ -11829,6 +11832,7 @@ class handler(BaseHTTPRequestHandler):
                     (agent_landing_email_start_count / agent_landing_auth_open_count) * 100, 1
                 ) if agent_landing_auth_open_count else 0,
                 "agentLandingMagicLinkRequestCount": agent_landing_magic_link_request_count,
+                "agentLandingMagicLinkFailureCount": agent_landing_magic_link_failure_count,
                 "agentLandingMagicLinkRequestRate": round(
                     (agent_landing_magic_link_request_count / agent_landing_email_start_count) * 100, 1
                 ) if agent_landing_email_start_count else 0,

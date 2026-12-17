@@ -301,6 +301,7 @@ AGENT_LANDING_EVENT_TYPES = {
     "agent_landing_auth_opened": "auth_opened",
     "agent_landing_email_started": "email_started",
     "agent_landing_magic_link_requested": "magic_link_requested",
+    "agent_landing_magic_link_failed": "magic_link_failed",
     "agent_workflow_guide_viewed": "viewed",
     "agent_workflow_guide_cta_selected": "selected",
     "agent_resource_links_expanded": "resource_expanded",

@@ -39,16 +39,18 @@ test('records each allowlisted sign-in stage once without identity data', () => 
     'agent_landing_auth_opened',
     'agent_landing_email_started',
     'agent_landing_magic_link_requested',
+    'agent_landing_magic_link_failed',
   ]) {
     x.record(eventType);
     x.record(eventType);
   }
-  assert.equal(x.requests.length, 3);
+  assert.equal(x.requests.length, 4);
   const payloads = x.requests.map(request => JSON.parse(request.options.body));
   assert.deepEqual(payloads.map(payload => payload.event_type), [
     'agent_landing_auth_opened',
     'agent_landing_email_started',
     'agent_landing_magic_link_requested',
+    'agent_landing_magic_link_failed',
   ]);
   for (const payload of payloads) {
     assert.equal(payload.request_type, 'agent_landing_event');
@@ -69,6 +71,34 @@ test('rejects unknown stages and normalizes an unknown channel', () => {
   x.record('agent_landing_auth_opened');
   assert.equal(x.requests.length, 1);
   assert.equal(JSON.parse(x.requests[0].options.body).channel, 'unspecified');
+});
+
+test('a failed sign-in request clears pending native return and a successful retry records acceptance', async () => {
+  const storage = new Map();
+  const stages = [], statuses = [];
+  const nativeReturn = 'native-return';
+  let failed = true;
+  const context = vm.createContext({
+    document:{getElementById:() => ({value:'fictional@example.test', checkValidity:() => true})},
+    hofAuth:{role:'agent'}, SUPABASE_REDIRECT_URL:'https://example.test/', NATIVE_OFFER_SIGN_IN_RETURN:nativeReturn,
+    recordAgentLandingAuthStage:stage => stages.push(stage),
+    setAuthStatus:message => statuses.push(message),
+    ensureSupabaseClient:async () => ({auth:{signInWithOtp:async () => ({error:failed ? new Error('Fictional failure') : null})}}),
+    rememberNativeOfferLinkForSignIn:async () => { storage.set(nativeReturn, 'fictional reference'); return 'fictional reference'; },
+    localStorage:{getItem:key => storage.get(key), setItem:(key,value) => storage.set(key,value), removeItem:key => storage.delete(key)},
+    sessionStorage:{removeItem() {}}, window:{}, console:{error() {}},
+  });
+  const send = vm.runInContext(html.slice(html.indexOf('  async function sendMagicLink()'), start) + '\nsendMagicLink', context);
+  await send();
+  assert.equal(storage.has(nativeReturn), false);
+  assert.deepEqual(stages, ['agent_landing_email_started', 'agent_landing_magic_link_failed']);
+  assert.match(statuses.at(-1), /try again/i);
+
+  failed = false;
+  await send();
+  assert.equal(storage.get(nativeReturn), 'fictional reference');
+  assert.deepEqual(stages.slice(2), ['agent_landing_email_started', 'agent_landing_magic_link_requested']);
+  assert.match(statuses.at(-1), /check your email/i);
 });
 
 test('auth callback cleanup preserves page settings, anchors and browser state', () => {
