@@ -148,3 +148,16 @@ root.hofSetOfferWorkspaceSearch('Maria Cedar');
 assert.match(summary.innerHTML, /<strong>0<\/strong> of 2/);
 root.hofSetOfferWorkspaceSearch('');
 assert.match(summary.innerHTML, /<strong>2<\/strong> of 2/);
+
+root.hofSetOfferWorkspaceSearch('');
+root.hofRenderOfferWorkspaceV10([
+  {id:'current-zip',property_address:'19 Cedar Court',property_city:'Denison',property_state:'TX',property_zip:'75020',offer_price:425000,status:'Draft'},
+  {id:'legacy-zip',property_address:'72 Elm Street',offer_data:{propCity:'Denison',propState:'TX',propZip:'75021'},status:'Draft'}
+]);
+for (const [query,address] of [['19 Cedar Court,Denison,TX 75020','19 Cedar Court'], ['72 Elm Street, Denison, TX 75021','72 Elm Street'], ['$425,000','19 Cedar Court']]) {
+  root.hofSetOfferWorkspaceSearch(query);
+  assert.ok(cards.innerHTML.includes(address),query);
+  assert.match(summary.innerHTML, /<strong>1<\/strong> of 2/);
+}
+root.hofSetOfferWorkspaceSearch('72 Elm Street, Denison, TX 75020');
+assert.match(summary.innerHTML, /<strong>0<\/strong> of 2/);
