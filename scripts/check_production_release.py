@@ -10,9 +10,11 @@ exercises Stripe or Supabase mutations.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -24,6 +26,8 @@ PUBLIC_PATHS = (
     "/disclaimer.html",
     "/esign-consent.html",
 )
+
+PRIVATE_SOURCE_PATH = "/lib/packet_generation.py"
 
 REQUIRED_TRUE_FLAGS = (
     "packet_runtime_ready",
@@ -41,6 +45,19 @@ def _get(url: str):
         return exc.code, exc.headers.get("content-type", ""), exc.read()
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Could not reach {url}: {exc.reason}") from exc
+
+
+def _head(url: str) -> int:
+    parsed = urllib.parse.urlsplit(url)
+    connect = http.client.HTTPSConnection if parsed.scheme == "https" else http.client.HTTPConnection
+    connection = connect(parsed.netloc, timeout=30)
+    try:
+        connection.request("HEAD", parsed.path)
+        return connection.getresponse().status
+    except (OSError, http.client.HTTPException) as exc:
+        raise RuntimeError("Could not verify server source is private.") from exc
+    finally:
+        connection.close()
 
 
 def verify(origin: str, *, expected_release: str, expected_main_form: str) -> dict:
@@ -73,6 +90,10 @@ def verify(origin: str, *, expected_release: str, expected_main_form: str) -> di
         if page_status != 200:
             errors.append(f"{path} returned HTTP {page_status}.")
 
+    private_source_status = _head(f"{origin}{PRIVATE_SOURCE_PATH}")
+    if private_source_status not in (403, 404):
+        errors.append(f"Server source must return 403 or 404, got HTTP {private_source_status}.")
+
     return {
         "ok": not errors,
         "origin": origin,
@@ -80,6 +101,7 @@ def verify(origin: str, *, expected_release: str, expected_main_form: str) -> di
         "trec_main_form": health.get("trec_main_form"),
         "signwell_test_mode": health.get("signwell_test_mode"),
         "public_pages": pages,
+        "private_source_status": private_source_status,
         "errors": errors,
     }
 
