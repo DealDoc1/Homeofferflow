@@ -526,6 +526,7 @@ class AgentLandingFunnelTests(unittest.TestCase):
         self.assertIn('"agent_landing_auth_opened": "auth_opened"', API)
         self.assertIn('"agent_landing_email_started": "email_started"', API)
         self.assertIn('"agent_landing_magic_link_requested": "magic_link_requested"', API)
+        self.assertIn('"agent_landing_magic_link_failed": "magic_link_failed"', API)
         self.assertIn('"agent_workflow_guide_viewed": "viewed"', API)
         self.assertIn('"agent_workflow_guide_cta_selected": "selected"', API)
         self.assertIn('"agent_resource_links_expanded": "resource_expanded"', API)
@@ -580,13 +581,17 @@ class AgentLandingFunnelTests(unittest.TestCase):
             api._record_agent_landing_event({"event_type": "agent_landing_question_one_viewed", "channel": "referral"})
             api._record_agent_landing_event({"event_type": "agent_landing_viewed", "channel": "site_recovery"})
             api._record_agent_landing_event({"event_type": "agent_landing_cta_selected", "channel": "site_recovery", "cta_path": "client_draft"})
+            api._record_agent_landing_event({
+                "event_type": "agent_landing_magic_link_failed", "channel": "referral",
+                "email": "fictional@example.test", "error": "fictional provider detail",
+            })
             with self.assertRaisesRegex(ValueError, "Unsupported agent landing channel"):
                 api._record_agent_landing_event({"event_type": "agent_landing_viewed", "channel": "untrusted"})
             with self.assertRaisesRegex(ValueError, "Unsupported agent landing CTA path"):
                 api._record_agent_landing_event({"event_type": "agent_landing_cta_selected", "channel": "referral", "cta_path": "untrusted"})
             with self.assertRaisesRegex(ValueError, "CTA path is only allowed"):
                 api._record_agent_landing_event({"event_type": "agent_landing_viewed", "channel": "referral", "cta_path": "client_draft"})
-        self.assertEqual(len(captured), 8)
+        self.assertEqual(len(captured), 9)
         self.assertEqual(captured[0][0], "agent_landing_cta_selected")
         self.assertEqual(captured[0][3], {"surface": "agent_landing", "role": "agent", "channel": "referral", "ctaPath": "seller_listing"})
         self.assertEqual(captured[1][3]["ctaPath"], "listing_guide")
@@ -599,6 +604,8 @@ class AgentLandingFunnelTests(unittest.TestCase):
         self.assertEqual(captured[5][3], {"surface": "agent_landing", "role": "agent", "channel": "referral"})
         self.assertEqual(captured[6][3], {"surface": "agent_landing", "role": "agent", "channel": "site_recovery"})
         self.assertEqual(captured[7][3], {"surface": "agent_landing", "role": "agent", "channel": "site_recovery", "ctaPath": "client_draft"})
+        self.assertEqual(captured[8][:2], ("agent_landing_magic_link_failed", "magic_link_failed"))
+        self.assertEqual(captured[8][3], {"surface": "agent_landing", "role": "agent", "channel": "referral"})
 
     def test_agent_transaction_selector_campaign_is_validated_but_not_attached_to_selector_clicks(self):
         spec = importlib.util.spec_from_file_location("agent_landing_campaign", API_PATH)
@@ -675,7 +682,7 @@ class AgentLandingFunnelTests(unittest.TestCase):
             '"agentLandingDraftHandoffUserCount"', '"agentLandingDraftHandoffRate"',
             '"agentLandingAuthOpenCount"', '"agentLandingEmailStartCount"',
             '"agentLandingEmailStartRate"', '"agentLandingMagicLinkRequestCount"',
-            '"agentLandingMagicLinkRequestRate"',
+            '"agentLandingMagicLinkRequestRate"', '"agentLandingMagicLinkFailureCount"',
             '"agentLandingSellerWorkspaceHandoffUserCount"',
             '"agentLandingRelationshipWorkspaceHandoffUserCount"',
             'agent_landing_draft_handoff',
@@ -703,10 +710,10 @@ class AgentLandingFunnelTests(unittest.TestCase):
         self.assertIn("adminChannelStageSummary(metrics.agentLandingViewCountsByChannel, metrics.agentLandingCtaCountsByChannel)", INDEX)
         self.assertIn("agentLandingDraftHandoffUserCount", INDEX)
         self.assertIn("adminLandingEventRate(metrics.agentLandingDraftHandoffUserCount, metrics.agentLandingViewCount)", INDEX)
-        self.assertIn("Public-agent sign-in continuation:", INDEX)
+        self.assertIn("Public-agent sign-in activity", INDEX)
         self.assertIn("agentLandingAuthOpenCount", INDEX)
-        self.assertIn("agentLandingEmailStartRate", INDEX)
-        self.assertIn("agentLandingMagicLinkRequestRate", INDEX)
+        self.assertIn("agentLandingMagicLinkRequestCount", INDEX)
+        self.assertIn("agentLandingMagicLinkFailureCount", INDEX)
         self.assertIn("per 100 landing views", INDEX)
         self.assertIn("agentLandingSellerWorkspaceHandoffUserCount", INDEX)
         self.assertIn("agentLandingRelationshipWorkspaceHandoffUserCount", INDEX)
